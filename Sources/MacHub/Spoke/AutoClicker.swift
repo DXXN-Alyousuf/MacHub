@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-/// Left-clicks at one spot a set number of times, after a countdown. Esc or a moved pointer stops it.
+/// Left-clicks at one spot a set number of times, after a countdown. Esc, a moved pointer or opening the wheel stops it.
 @MainActor
 final class AutoClicker {
     static let shared = AutoClicker()
@@ -91,13 +91,13 @@ final class AutoClicker {
         let p = pointer()
         if hypot(p.x - anchor.x, p.y - anchor.y) > 8 { stop(); return }
         guard Date() >= due else { return }
-        due += interval
+        due = max(due + interval, Date())      // no burst to catch up after a stall
         click(anchor)
         clicks += 1
         if clicks >= total { stop(done: true) }
     }
 
-    private func stop(done: Bool = false) {
+    func stop(done: Bool = false) {
         guard isRunning else { return }
         isRunning = false
         timer?.invalidate()

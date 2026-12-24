@@ -233,3 +233,33 @@ private func size(_ url: URL) -> Int {
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["plain.jpg"])
     #expect(try Data(contentsOf: input) == before)
 }
+
+@Test func removeLocationKeepsThePictureItselfUntouched() throws {
+    let dir = makeFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let input = dir.appending(path: "camera.jpg")
+    save(noise(200, 200, alpha: false), to: input, type: .jpeg, props: gpsProps())      // only EXIF, as a camera writes it
+    #expect(hasGPS(input))
+    let out = try ImageTools.removeLocation(input)
+    #expect(!hasGPS(out))
+    // From the last start-of-scan marker on, a JPEG is only picture data. Saving it again would change it.
+    let marker = Data([0xFF, 0xDA])
+    let a = try Data(contentsOf: input), b = try Data(contentsOf: out)
+    let x = try #require(a.range(of: marker, options: .backwards)), y = try #require(b.range(of: marker, options: .backwards))
+    #expect(a[x.lowerBound...] == b[y.lowerBound...])
+}
+
+@Test func removeLocationWorksForEveryFormatAndKeepsTheRest() throws {
+    let dir = makeFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    var details = gpsProps()
+    details[kCGImagePropertyOrientation] = 6
+    for (type, ext) in [(UTType.jpeg, "jpg"), (.heic, "heic"), (.png, "png"), (.tiff, "tiff")] {
+        let input = dir.appending(path: "photo.\(ext)")
+        save(picture(200, 100), to: input, type: type, props: details)
+        #expect(hasGPS(input), "\(ext)")
+        let out = try ImageTools.removeLocation(input)
+        #expect(!hasGPS(out), "\(ext)")
+        #expect(props(out)[kCGImagePropertyOrientation] as? Int == 6, "\(ext)")
+        let exif = props(out)[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:05:01 12:00:00", "\(ext)")
+    }
+}

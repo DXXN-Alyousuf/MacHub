@@ -42,9 +42,9 @@ final class SpeechHelper: SpeechProvider {
 
     func transcribe(audioURL: URL, language: String?, vocabulary: [String]) async throws -> String {
         guard let model else { throw SpeechError.notPrepared }
-        if process?.isRunning != true { try await prepare(model: model, download: false) }
         working = true
         defer { working = false }
+        if process?.isRunning != true { try await prepare(model: model, download: false) }
         try input?.write(contentsOf: Self.line(Job(audio: audioURL, language: language, vocabulary: vocabulary)))
         return try await reply()
     }

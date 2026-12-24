@@ -36,6 +36,7 @@ final class QuillController: NSObject {
         Self.dropOldRecording()
         registerHotKey()
         recorder.onLevel = { Overlay.shared.levels = $0 }
+        recorder.onError = { [weak self] _ in self?.end() }      // no microphone left: use what it heard
         Overlay.shared.onCancel = { [weak self] in self?.cancel() }
         Overlay.shared.onComplete = { [weak self] in self?.end() }
         SettingsWindow.shared.onShortcut = { [weak self] in
@@ -100,7 +101,7 @@ final class QuillController: NSObject {
             self.provider = provider
         } catch { return fail(error.localizedDescription) }
         loadError = nil
-        show("")
+        if !recording, !busy { show("") }      // or it would clear the red dot
         scheduleIdleUnload()      // it may have been loaded from Settings, with no dictation to follow
     }
 
@@ -268,10 +269,13 @@ final class QuillController: NSObject {
         let audio = try await recorder.finish()
         guard token == generation, audio.hasSpeech else {
             try? FileManager.default.removeItem(at: audio.url)
-            if token == generation { Overlay.shared.show(text: "Didn’t hear anything", hideAfter: 1.5) }
+            guard token == generation else { return }
+            if let problem = audio.problem { throw problem }
+            Overlay.shared.show(text: "Didn’t hear anything", hideAfter: 1.5)
             return
         }
-        try await deliver(audio.url, duration: audio.duration, token)
+        try await deliver(audio.url, duration: audio.duration, token,
+                          note: audio.problem == nil ? nil : "The microphone stopped, so this is only what it heard before that")
     }
 
     private func router() async throws -> OpenRouter {
@@ -308,7 +312,7 @@ final class QuillController: NSObject {
         return (text, prefs.speechModel, online.map { "\(Self.sentence($0)). This Mac heard it instead" })
     }
 
-    private func deliver(_ url: URL, duration: Double, _ token: Int) async throws {
+    private func deliver(_ url: URL, duration: Double, _ token: Int, note problem: String? = nil) async throws {
         let heard: (text: String, model: String, note: String?)
         do { heard = try await recognize(url, token) }
         catch {
@@ -334,7 +338,7 @@ final class QuillController: NSObject {
         if english { spoken = VoiceCommands.apply(spoken) }
         let context = AppCategory(bundleID: target?.bundleIdentifier).style
         let tone = prefs.tone(for: context)
-        var note = heard.note
+        var note = problem ?? heard.note
         // The small models on this Mac are only trusted with English.
         if level == .medium, prefs.routerTidy || (english && !prefs.ollamaModel.isEmpty) {
             Overlay.shared.show(text: recognized, controls: .cancel)

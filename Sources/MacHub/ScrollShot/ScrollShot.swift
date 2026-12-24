@@ -27,10 +27,11 @@ final class SelectionView: NSView {
             NSColor.systemBlue.setStroke(); let p = NSBezierPath(rect: r); p.lineWidth = 2; p.stroke()
         }
     }
+    var smallest: CGFloat = 20
     override func mouseDown(with e: NSEvent) { start = e.locationInWindow; current = start; needsDisplay = true }
     override func mouseDragged(with e: NSEvent) { current = e.locationInWindow; needsDisplay = true }
     override func mouseUp(with e: NSEvent) {
-        guard let r = rect, r.width > 20, r.height > 20, let w = window else { onDone?(nil); return }
+        guard let r = rect, r.width > smallest, r.height > smallest, let w = window else { onDone?(nil); return }
         onDone?(w.convertToScreen(r))
     }
     override func keyDown(with e: NSEvent) { if e.keyCode == 53 { onDone?(nil) } }
@@ -152,12 +153,17 @@ final class ScrollShot: NSObject {
         guard !capturing, overlays.isEmpty else { return }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         if mode == .scroll, !AXIsProcessTrustedWithOptions(opts) { return }   // only scrolling needs it
-        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess(); return }
+        if !CGPreflightScreenCaptureAccess() {
+            CGRequestScreenCaptureAccess()      // macOS only asks the first time
+            Toast.show("Mac Hub needs Screen Recording. See Settings → Permissions", ok: false)
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         for s in NSScreen.screens {
             let w = OverlayWindow(contentRect: s.frame, styleMask: .borderless, backing: .buffered, defer: false)
             w.level = .screenSaver; w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
             let v = SelectionView(frame: NSRect(origin: .zero, size: s.frame.size))
+            if mode == .text { v.smallest = 8 }      // one line of text is a thin box
             v.onDone = { [weak self] r in
                 self?.closeOverlays()
                 guard let r = r else { return }

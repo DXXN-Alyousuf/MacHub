@@ -18,6 +18,7 @@ import Testing
                 }
             }
             #expect(g.index(dx: 0, dy: 0) == nil)
+            #expect(g.index(dx: 0, dy: g.radius - g.tile / 2 - 7 * scale) == nil)      // empty space is the middle, not the nearest tile
             #expect(g.index(dx: g.outer + 5, dy: 0) == nil)
         }
     }

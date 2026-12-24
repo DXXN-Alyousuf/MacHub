@@ -63,7 +63,7 @@ enum ImageTools {
     private static func still(_ input: URL) throws -> CGImageSource {
         let src = try source(input)
         guard CGImageSourceGetCount(src) == 1 else {
-            throw Converter.Failure(message: "\(input.lastPathComponent) is animated, so it was left alone")
+            throw Converter.Failure(message: "\(input.lastPathComponent) has more than one picture in it, so it was left alone")
         }
         return src
     }
@@ -117,8 +117,10 @@ enum ImageTools {
     private static func copyWithoutLocation(_ src: CGImageSource, _ out: URL) -> Bool {
         guard let type = CGImageSourceGetType(src),
               let dest = CGImageDestinationCreateWithURL(out as CFURL, type, 1, nil) else { return false }
-        let opts = [kCGImageMetadataShouldExcludeGPS: true] as CFDictionary
-        return CGImageDestinationCopyImageSource(dest, src, opts, nil) && CGImageDestinationFinalize(dest)
+        // Without its own metadata passed along, a JPEG would lose the date, the camera and the rotation too.
+        var opts: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true]
+        opts[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(src, 0, nil)
+        return CGImageDestinationCopyImageSource(dest, src, opts as CFDictionary, nil)      // this also saves; finalizing would fail
     }
 
     private static func reencodeWithoutLocation(_ src: CGImageSource, _ out: URL) -> Bool {

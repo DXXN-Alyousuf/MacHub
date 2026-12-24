@@ -556,7 +556,7 @@ struct GeneralPane: View {
                     Spacer()
                 }
                 Text(updates.status).font(.caption).foregroundStyle(.secondary)
-                Text("Asks GitHub once a day for the list of versions. Nothing about you or this Mac is sent, and nothing is installed by itself.")
+                Text("Asks GitHub once a day for the list of versions. GitHub sees your internet address, as any website does, and nothing else about you or this Mac. Nothing is installed by itself.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
                 Label("Updates", systemImage: "arrow.down.circle")

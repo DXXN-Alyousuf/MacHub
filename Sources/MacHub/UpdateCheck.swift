@@ -7,7 +7,10 @@ import Observation
 
     struct Release: Equatable { var version: String; var page: URL }
 
-    private(set) var available: Release?
+    /// Remembered, so the menu still says it after a restart.
+    private(set) var available = remembered(UserDefaults.standard.stringArray(forKey: "updateFound"), current: AppVersion.short) {
+        didSet { UserDefaults.standard.set(available.map { [$0.version, $0.page.absoluteString] }, forKey: "updateFound") }
+    }
     private(set) var status = ""
 
     var automatic: Bool = UserDefaults.standard.object(forKey: "updateCheck") as? Bool ?? true {
@@ -18,6 +21,12 @@ import Observation
     nonisolated static func isNewer(_ a: String, than b: String) -> Bool {
         guard let x = Version(a), let y = Version(b) else { return false }
         return y < x
+    }
+
+    nonisolated static func remembered(_ saved: [String]?, current: String) -> Release? {
+        guard let saved, saved.count == 2, isNewer(saved[0], than: current), let page = URL(string: saved[1]),
+              page.scheme == "https", page.host == "github.com" else { return nil }
+        return Release(version: saved[0], page: page)
     }
 
     /// The highest non-draft release newer than `current`. Prereleases count only when `current` is one itself.
@@ -36,7 +45,7 @@ import Observation
     }
 
     func checkIfDue() {
-        guard automatic else { return }
+        guard automatic, !Welcome.shared.isOpen else { return }      // not before the guide has said that it looks
         if let at = UserDefaults.standard.object(forKey: "updateCheckedAt") as? Date, Date().timeIntervalSince(at) < 86_400 { return }
         Task { await check() }
     }

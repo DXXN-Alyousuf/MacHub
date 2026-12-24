@@ -22,8 +22,7 @@ public struct OpenRouter: Sendable {
     public func transcribe(wav: Data, model: String, language: String?, vocabulary: [String]) async throws -> String {
         var body: [String: Any] = ["model": model, "input_audio": ["data": wav.base64EncodedString(), "format": "wav"]]
         // OpenRouter takes a two-letter code, so "en-GB" is sent as "en".
-        let code = language?.split(separator: "-").first.map(String.init) ?? ""
-        if !code.isEmpty, code != "auto" { body["language"] = code }
+        if let code = SpeechModel.engineLanguage(language) { body["language"] = code }
         var terms: [String] = []
         for term in vocabulary.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !term.isEmpty && terms.count < 100 {
             guard ("Expected vocabulary: " + (terms + [term]).joined(separator: ", ")).count <= 600 else { continue }

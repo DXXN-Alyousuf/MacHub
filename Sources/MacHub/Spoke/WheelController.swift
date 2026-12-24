@@ -122,6 +122,7 @@ final class WheelController {
     /// `wheels`: already resolved for `urls`; they are cycled in order.
     func show(wheels: [Wheel], urls: [URL], at point: NSPoint, mode: Mode) {
         guard !wheels.isEmpty else { return }
+        MainActor.assumeIsolated { AutoClicker.shared.stop() }      // or it would click the wheel
         _ = emptyObserver
         teardown?.cancel()
         ShelfStore.shared.prune()

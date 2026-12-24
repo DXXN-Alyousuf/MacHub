@@ -431,9 +431,9 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let saved = APIKey.exists
         key.placeholderString = saved ? "Saved in your keychain" : "Paste your key here"
         removeKey.isHidden = !saved
-        for box in [routerSpeech, routerTidy] { box.isEnabled = saved || box.state == .on }
         routerSpeech.state = prefs.routerSpeech ? .on : .off
         routerTidy.state = prefs.routerTidy ? .on : .off
+        for box in [routerSpeech, routerTidy] { box.isEnabled = saved || box.state == .on }
         routerSpeechModel.stringValue = prefs.routerSpeechModel
         routerTextModel.stringValue = prefs.routerTextModel
         guard saved, routerTextModel.numberOfItems == 0 else { return }

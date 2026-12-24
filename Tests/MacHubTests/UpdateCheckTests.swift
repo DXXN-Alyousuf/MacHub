@@ -63,3 +63,11 @@ private func feed(_ items: [(tag: String, page: String, draft: Bool, pre: Bool)]
     #expect(UpdateCheck.newest(in: Data("not json".utf8), current: "1.4.2") == nil)
     #expect(UpdateCheck.newest(in: Data("{}".utf8), current: "1.4.2") == nil)
 }
+
+@Test func aFoundUpdateIsRememberedUntilItIsInstalled() {
+    let page = "https://github.com/DXXN-Alyousuf/MacHub/releases/tag/v2.0.0"
+    #expect(UpdateCheck.remembered(["2.0.0", page], current: "2.0.0-beta.1")?.version == "2.0.0")
+    #expect(UpdateCheck.remembered(["2.0.0", page], current: "2.0.0") == nil)
+    #expect(UpdateCheck.remembered(["2.1.0", "https://example.com/x"], current: "2.0.0") == nil)
+    #expect(UpdateCheck.remembered(nil, current: "2.0.0") == nil)
+}

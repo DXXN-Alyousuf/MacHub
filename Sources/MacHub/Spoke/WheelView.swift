@@ -39,7 +39,8 @@ struct WheelGeometry {
     /// From the middle of the wheel to the middle of a tile. Grows with the count, so neighbours never touch.
     var radius: CGFloat { max(78 * scale, count < 2 ? 0 : 57 * scale / (2 * sin(.pi / CGFloat(count)))) }
     var outer: CGFloat { radius + tile / 2 + 4 }
-    var hub: CGFloat { 42 * scale }
+    /// The open middle, right up to the tiles.
+    var hub: CGFloat { max(42 * scale, radius - tile / 2 - 6 * scale) }
 
     /// The middle of tile `i`, from the middle of the wheel (y down). 0 is at the top, then clockwise.
     func position(_ i: Int) -> CGPoint {
@@ -221,7 +222,7 @@ struct WheelHub: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: g.hub * 2)
+        .frame(maxWidth: 84 * g.scale)
         .fixedSize(horizontal: false, vertical: true)
         .plate(RoundedRectangle(cornerRadius: 13, style: .continuous))
     }

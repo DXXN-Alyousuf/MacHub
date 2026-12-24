@@ -8,6 +8,8 @@ public struct RecordedAudio: Sendable {
     public let url: URL
     public let duration: TimeInterval
     public let hasSpeech: Bool
+    /// Why it is shorter than what was said, for example because the microphone was unplugged.
+    public var problem: (any Error)?
 }
 
 public enum AudioRecordingError: LocalizedError {
@@ -29,6 +31,7 @@ public final class AudioRecorder {
     /// Longest dictation before the app finishes it on its own.
     nonisolated public static let maximumDuration: TimeInterval = 600
     public var onLevel: (@MainActor @Sendable (VoiceLevels) -> Void)?
+    /// The microphone is gone for good. Call `finish()` for what was heard until then.
     public var onError: (@MainActor (any Error) -> Void)?
     /// RMS amplitude gate, not a semantic speech detector. Lower this for quiet microphones.
     public var silenceThreshold: Float = 0.002
@@ -93,6 +96,8 @@ public final class AudioRecorder {
         do {
             try await progress.wait(through: ProcessInfo.processInfo.systemUptime)
             guard recordingID == id else { throw CancellationError() }
+        } catch AudioRecordingError.inputStalled where recordingID == id {
+            recoveryError = recoveryError ?? AudioRecordingError.inputStalled      // what came before it is still good
         } catch {
             if recordingID == id { cancel() }
             throw error
@@ -105,17 +110,18 @@ public final class AudioRecorder {
         guard let writer, let url = recordingURL else { throw AudioRecordingError.notRecording }
         haltMicrophone()
         let result = writer.finish()
-        let error = result.error ?? recoveryError
+        let problem = result.error ?? recoveryError
         reset()
-        if let error {
+        return try Self.recorded(url, duration: result.duration, hasSpeech: result.hasSpeech, problem: problem)
+    }
+
+    /// Whatever was recorded counts, also when the microphone or the disk gave up halfway.
+    static func recorded(_ url: URL, duration: TimeInterval, hasSpeech: Bool, problem: (any Error)?) throws -> RecordedAudio {
+        guard duration > 0 else {
             try? FileManager.default.removeItem(at: url)
-            throw error
+            throw problem ?? SpeechError.emptyAudio
         }
-        guard result.duration > 0 else {
-            try? FileManager.default.removeItem(at: url)
-            throw SpeechError.emptyAudio
-        }
-        return RecordedAudio(url: url, duration: result.duration, hasSpeech: result.hasSpeech)
+        return RecordedAudio(url: url, duration: duration, hasSpeech: hasSpeech, problem: problem)
     }
 
     public func cancel() {
@@ -175,7 +181,6 @@ public final class AudioRecorder {
             if recoveryAttempts < 3 {
                 inputObserver?.scheduleCheck()
             } else {
-                cancel()
                 onError?(error)
             }
         }

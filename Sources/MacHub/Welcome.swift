@@ -34,13 +34,14 @@ final class Welcome: NSObject, NSWindowDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
+    var isOpen: Bool { window != nil }
     func close() { window?.close() }
 
     func windowWillClose(_ notification: Notification) {
         let w = window
         window = nil
         DispatchQueue.main.async { w?.contentViewController = nil }
-        UpdateCheck.shared.checkIfDue()      // not before the guide has said that it looks
+        UpdateCheck.shared.checkIfDue()
     }
 
     var isDownloaded: Bool { SpeechModel.catalog.first { $0.id == model }.map { ParakeetProvider.isInstalled($0) } ?? false }
@@ -191,7 +192,7 @@ struct WelcomeView: View {
                 if guide.progress != nil { row("arrow.down.circle", "Still downloading", "The speech model keeps downloading after you close this window.") }
                 Divider()
                 Toggle("Tell me when a new version is out", isOn: Bindable(UpdateCheck.shared).automatic)
-                Text("Asks GitHub once a day for the list of versions. Nothing about you or this Mac is sent.")
+                Text("Asks GitHub once a day for the list of versions. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
                     .font(.caption).foregroundStyle(.secondary).padding(.top, -12)
                 Button("Open Settings…") { guide.close(); StatusMenu.shared.showSettings(.general) }
             }
