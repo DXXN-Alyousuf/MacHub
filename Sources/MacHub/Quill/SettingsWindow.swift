@@ -470,6 +470,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     @objc private func routerChanged() {
         prefs.routerSpeech = routerSpeech.state == .on
         prefs.routerTidy = routerTidy.state == .on
+        keyStatus.stringValue = prefs.routerTidy && prefs.cleanup != "medium" ? "Tidying needs the Medium cleanup level. Choose it under Style." : ""
         reloadLanguages()
     }
     @objc private func routerModelsChanged() {
