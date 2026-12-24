@@ -165,8 +165,8 @@ if args.count == 3, args[1] == "--speech-helper" {
         if case .wheel(let id)? = ui.pane { ui.selectedWedge = store.config.wheels.first { $0.id == id }?.wedges.first?.id }
         win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
         win.orderBack(nil)
+        if let j = args.firstIndex(of: "--height"), args.count > j + 1 { host.setFrameSize(NSSize(width: 940, height: Int(args[j + 1]) ?? 680)) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            if let j = args.firstIndex(of: "--height"), args.count > j + 1 { host.setFrameSize(NSSize(width: 940, height: Int(args[j + 1]) ?? 680)) }
             host.layoutSubtreeIfNeeded()
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)

@@ -33,7 +33,7 @@
 
 ## Install
 
-1. Download `MacHub-2.0.0-beta.3.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-2.0.0-beta.4.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.

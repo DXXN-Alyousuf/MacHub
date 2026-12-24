@@ -26,7 +26,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 ## New in 2.0 (beta)
 
 - [x] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
-- [x] **Update alert.** Tell people when a new version is out, with a link to it.
+- [x] **Update alert.** Look for a new version once a day and tell people, with a link in the menu and a dot on the menu-bar icon.
 - [x] **OpenRouter for dictation.** Use your own OpenRouter API key in dictation. You choose what it does: tidy the text, recognise the speech, or both. The key is kept in the macOS Keychain.
 - [x] **Onboarding screen.** A first-launch guide to what the app does, the permissions it needs and the speech model.
 - [x] **New wheel look.** A dark-glass pie. The glass look comes from [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel) (MIT):

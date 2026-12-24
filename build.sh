@@ -2,6 +2,7 @@
 # Builds "build/Mac Hub.app" and dist/MacHub-<version>.dmg (ad-hoc signed).
 set -euo pipefail
 cd "$(dirname "$0")"
+[ ! -e "/Volumes/Mac Hub" ] || { echo "Eject the Mac Hub disk image first."; exit 1; }
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/MacHub"
 VERSION=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
@@ -23,6 +24,14 @@ mkdir -p build dist
 rm -rf "build/Mac Hub.app"; ditto --noextattr --norsrc "$APP" "build/Mac Hub.app"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
+# The install window (picture, icon places) is written into a writable image, which is then packed.
+DISK="/Volumes/Mac Hub"
+# macOS notes that image's path in the layout, so it is made in /tmp: the DMG is public.
+IMAGE=$(mktemp -d /tmp/machub.XXXXXX)/window.dmg
+hdiutil create -volname "Mac Hub" -srcfolder "$STAGE" -fs HFS+ -format UDRW -size 200m "$IMAGE" >/dev/null
+hdiutil attach -nobrowse -noautoopen "$IMAGE" >/dev/null
+swift Resources/dmg-window.swift "$DISK" "$VERSION" || { hdiutil detach "$DISK" >/dev/null; exit 1; }
+hdiutil detach "$DISK" >/dev/null
 rm -f "dist/MacHub-$VERSION.dmg"
-hdiutil create -volname "Mac Hub" -srcfolder "$STAGE" -format UDZO "dist/MacHub-$VERSION.dmg" >/dev/null
+hdiutil convert "$IMAGE" -format UDZO -o "dist/MacHub-$VERSION.dmg" >/dev/null
 echo "Built build/Mac Hub.app and dist/MacHub-$VERSION.dmg"
