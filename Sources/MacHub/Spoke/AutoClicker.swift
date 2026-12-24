@@ -47,7 +47,7 @@ final class AutoClicker {
          trusted: @escaping () -> Bool = { AXIsProcessTrusted() },
          prompt: @escaping () -> Void = { MainActor.assumeIsolated { QuillController.requestAccessibility() } },
          countdown: Int = 3, tick: TimeInterval = 1,
-         say: @escaping (String, Bool) -> Void = Toast.show,
+         say: @escaping (String, Bool) -> Void = { Toast.show($0, ok: $1) },
          registerEsc: @escaping (@escaping () -> Void) -> UInt32? = { HotKeyCenter.shared.register(keyCode: 53, modifiers: 0, handler: $0) },
          unregisterEsc: @escaping (UInt32) -> Void = { HotKeyCenter.shared.unregister($0) }) {
         self.click = click; self.pointer = pointer; self.trusted = trusted; self.prompt = prompt

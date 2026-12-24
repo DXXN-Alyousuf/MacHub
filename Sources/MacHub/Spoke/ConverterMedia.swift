@@ -111,7 +111,7 @@ enum MediaDocs {
         session.outputFileType = session.supportedFileTypes.contains(type) ? type : (session.supportedFileTypes.first ?? type)
         let sem = DispatchSemaphore(value: 0)
         session.exportAsynchronously { sem.signal() }
-        sem.wait()
+        while sem.wait(timeout: .now() + 0.25) == .timedOut { Converter.progress?(Double(session.progress)) }
         guard session.status == .completed else {
             try? FileManager.default.removeItem(at: out)
             throw Converter.Failure(message: session.error?.localizedDescription ?? "Export failed")
@@ -159,13 +159,18 @@ enum MediaDocs {
         return try Converter.write(cg, type: target == "png" ? .png : .jpeg, to: Converter.outputURL(for: input, ext: target))
     }
 
+    static let gifSeconds = 10.0
+    static func isLongerThanGIF(_ input: URL) -> Bool {
+        Converter.kind(of: input) == .video && CMTimeGetSeconds(AVURLAsset(url: input).duration) > gifSeconds + 0.1
+    }
+
     /// Animated GIF of the first 10 seconds, 10 frames a second, up to 480 px.
     private static func gif(_ input: URL) throws -> URL {
         let asset = AVURLAsset(url: input)
         let duration = CMTimeGetSeconds(asset.duration)
         guard duration.isFinite, duration > 0 else { throw Converter.Failure(message: "Can't read the length of \(input.lastPathComponent)") }
         let fps = 10.0
-        let count = max(1, Int(min(duration, 10) * fps))
+        let count = max(1, Int(min(duration, gifSeconds) * fps))
         let gen = generator(asset, maxSide: 480)
         let out = Converter.outputURL(for: input, ext: "gif")
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, count, nil) else {
@@ -175,6 +180,7 @@ enum MediaDocs {
         let frameProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / fps]] as CFDictionary
         var added = 0
         for i in 0..<count {
+            Converter.progress?(Double(i) / Double(count))
             let t = CMTime(seconds: Double(i) / fps, preferredTimescale: 600)
             if let cg = try? gen.copyCGImage(at: t, actualTime: nil) { CGImageDestinationAddImage(dest, cg, frameProps); added += 1 }
         }

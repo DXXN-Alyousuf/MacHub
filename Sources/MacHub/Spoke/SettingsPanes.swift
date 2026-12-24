@@ -91,7 +91,7 @@ struct CapturePane: View {
                 .pickerStyle(.radioGroup)
             }
             Section("Shortcuts") {
-                ForEach([Shortcut.scroll, .qr, .stop], id: \.self) { ShortcutRow(shortcut: $0) }
+                ForEach([Shortcut.scroll, .qr, .screenText, .stop], id: \.self) { ShortcutRow(shortcut: $0) }
             }
         }
         .formStyle(.grouped)

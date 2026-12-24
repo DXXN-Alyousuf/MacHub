@@ -25,6 +25,7 @@ enum MenuEntries {
         .init(id: "dictate", group: groups[1], title: "Dictate", symbol: "mic"),
         .init(id: "scroll", group: groups[2], title: "Scrolling Capture", symbol: "arrow.down.to.line.compact"),
         .init(id: "qr", group: groups[2], title: "Read QR Code", symbol: "qrcode.viewfinder"),
+        .init(id: "screenText", group: groups[2], title: "Copy Text from Screen", symbol: "text.viewfinder"),
         .init(id: "toDesktop", group: groups[2], title: "Save to Desktop", symbol: "menubar.dock.rectangle", shown: false),
         .init(id: "toClipboard", group: groups[2], title: "Copy to Clipboard", symbol: "clipboard", shown: false),
         .init(id: "autoLinks", group: groups[3], title: "Auto Clean Links", symbol: "wand.and.stars"),

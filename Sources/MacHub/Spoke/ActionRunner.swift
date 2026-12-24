@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 enum ActionRunner {
     static func run(_ wedge: Wedge, urls: [URL]) {
@@ -7,7 +8,7 @@ enum ActionRunner {
         case "format":
             let target = wedge.params?["to"] ?? ""
             background(urls) { u in try Converter.convert(u, to: target).count } done: { made, errors in
-                errors.isEmpty ? "Converted → \(made) file\(made == 1 ? "" : "s")"
+                errors.isEmpty ? "Converted → \(plural(made))" + (target == "gif" && urls.contains(where: MediaDocs.isLongerThanGIF) ? " · first 10 seconds only" : "")
                                : (made > 0 ? "\(made) done · " : "") + errors[0]
             }
         case "tool", "app":
@@ -62,15 +63,34 @@ enum ActionRunner {
         }
     }
 
-    /// Runs `work` on each file off the main thread, then shows one summary toast.
+    /// "2 of 5 · clip.mov · 43%"
+    static func progressText(_ name: String, index: Int, of count: Int, part: Double?) -> String {
+        [count > 1 ? "\(index + 1) of \(count)" : nil, name.count > 40 ? name.prefix(24) + "…" + name.suffix(12) : name,
+         part.map { "\(Int(min(max($0, 0), 1) * 100))%" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Runs `work` on each file off the main thread, then shows one summary toast. Work that takes over a second shows how far it is.
     private static func background(_ urls: [URL], work: @escaping (URL) throws -> Int,
                                    done: @escaping (Int, [String]) -> String) {
         Task.detached(priority: .userInitiated) {
             var made = 0
             var errors: [String] = []
-            for u in urls {
-                do { made += try work(u) } catch { errors.append(error.localizedDescription) }
+            let state = OSAllocatedUnfairLock(initialState: "")
+            let ticker = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                while !Task.isCancelled {
+                    Toast.show(state.withLock { $0 }, working: true)
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
             }
+            for (i, u) in urls.enumerated() {
+                let report: @Sendable (Double?) -> Void = { part in
+                    state.withLock { $0 = progressText(u.lastPathComponent, index: i, of: urls.count, part: part) }
+                }
+                report(nil)
+                do { made += try Converter.$progress.withValue({ report($0) }) { try work(u) } } catch { errors.append(error.localizedDescription) }
+            }
+            ticker.cancel()
             let msg = done(made, errors)
             let ok = errors.isEmpty
             await MainActor.run { Toast.show(msg, ok: ok) }
@@ -188,17 +208,20 @@ enum ActionRunner {
 enum Toast {
     private static var panel: NSPanel?
     private static var token = 0
+    private static var working = false
 
-    static func show(_ text: String, ok: Bool = true) {
+    /// `working` is for progress: it stays until the next toast, and never covers a message that is still showing.
+    static func show(_ text: String, ok: Bool = true, working: Bool = false) {
         DispatchQueue.main.async {
-            panel?.orderOut(nil)
+            if working, panel != nil, !self.working { return }
+            self.working = working
             let label = NSTextField(labelWithString: text)
-            label.font = .systemFont(ofSize: 13, weight: .medium)
+            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
             label.textColor = .labelColor
             label.sizeToFit()
-            let icon = NSImageView(image: NSImage(systemSymbolName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+            let icon = NSImageView(image: NSImage(systemSymbolName: working ? "hourglass" : ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
                                                   accessibilityDescription: nil) ?? NSImage())
-            icon.contentTintColor = ok ? .systemGreen : .systemOrange
+            icon.contentTintColor = working ? .secondaryLabelColor : ok ? .systemGreen : .systemOrange
             let size = NSSize(width: label.frame.width + 56, height: 40)
             let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
             effect.material = .hudWindow
@@ -211,7 +234,8 @@ enum Toast {
             label.frame.origin = NSPoint(x: 40, y: (size.height - label.frame.height) / 2)
             effect.addSubview(icon)
             effect.addSubview(label)
-            let p = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+            // Progress reuses the panel, so it doesn't flicker.
+            let p = panel ?? NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isFloatingPanel = true
             p.level = .statusBar
@@ -221,12 +245,13 @@ enum Toast {
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             p.contentView = effect
             if let s = NSScreen.main {
-                p.setFrameOrigin(NSPoint(x: s.frame.midX - size.width / 2, y: s.visibleFrame.minY + 80))
+                p.setFrame(NSRect(origin: NSPoint(x: s.frame.midX - size.width / 2, y: s.visibleFrame.minY + 80), size: size), display: true)
             }
             p.orderFrontRegardless()
             panel = p
             token += 1
             let mine = token
+            guard !working else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
                 guard mine == token else { return }
                 panel?.orderOut(nil)

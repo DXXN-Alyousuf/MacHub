@@ -8,6 +8,9 @@ import Vision
 /// Built-in conversion engines. Output goes BESIDE the original as
 /// "<name> (converted).<ext>" and never overwrites anything.
 enum Converter {
+    /// How far the current file is, 0…1. Set by whoever wants to show it; long conversions report to it.
+    @TaskLocal static var progress: (@Sendable (Double) -> Void)?
+
     struct Failure: LocalizedError {
         var message: String
         var errorDescription: String? { message }
@@ -341,12 +344,7 @@ enum Converter {
 
     /// Recognised text of an image, via Vision (on-device).
     private static func ocr(_ input: URL) throws -> URL {
-        let req = VNRecognizeTextRequest()
-        req.recognitionLevel = .accurate
-        req.usesLanguageCorrection = true
-        try VNImageRequestHandler(url: input).perform([req])
-        let text = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-        guard !text.isEmpty else { throw Failure(message: "No text found in \(input.lastPathComponent)") }
+        guard let text = try readText(VNImageRequestHandler(url: input)) else { throw Failure(message: "No text found in \(input.lastPathComponent)") }
         let out = outputURL(for: input, ext: "txt")
         try text.write(to: out, atomically: true, encoding: .utf8)
         return out
@@ -358,6 +356,7 @@ enum Converter {
         var outs: [URL] = []
         let scale: CGFloat = 2
         for i in 0..<doc.pageCount {
+            progress?(Double(i) / Double(doc.pageCount))
             guard let page = doc.page(at: i) else { continue }
             let box = page.bounds(for: .mediaBox)
             let w = Int(box.width * scale), h = Int(box.height * scale)

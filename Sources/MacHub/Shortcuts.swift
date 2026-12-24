@@ -29,7 +29,7 @@ struct Combo: Equatable {
 /// Every keyboard shortcut the settings can record or remove. Removing one keeps its action.
 @MainActor
 enum Shortcut: String, CaseIterable {
-    case dictate, finder, scroll, qr, stop, cleanLinks, pasteClean, pasteOneLine
+    case dictate, finder, scroll, qr, screenText, stop, cleanLinks, pasteClean, pasteOneLine
 
     var title: String {
         switch self {
@@ -37,6 +37,7 @@ enum Shortcut: String, CaseIterable {
         case .finder: return "Open wheel"
         case .scroll: return "Scrolling capture"
         case .qr: return "Read QR code"
+        case .screenText: return "Copy text from the screen"
         case .stop: return "Stop capture"
         case .cleanLinks: return "Clean links on the clipboard"
         case .pasteClean: return "Paste cleaned"
@@ -50,6 +51,7 @@ enum Shortcut: String, CaseIterable {
         case .finder: return Combo(kVK_Space, controlKey | optionKey, "⌃⌥Space")
         case .scroll: return Combo(kVK_ANSI_S, controlKey | optionKey, "⌃⌥S")
         case .qr: return Combo(kVK_ANSI_Q, controlKey | optionKey, "⌃⌥Q")
+        case .screenText: return Combo(kVK_ANSI_T, controlKey | optionKey, "⌃⌥T")
         case .stop: return Combo(kVK_Return, 0, "Return")
         case .cleanLinks: return Combo(kVK_ANSI_U, controlKey | optionKey, "⌃⌥U")
         case .pasteClean: return Combo(kVK_ANSI_P, controlKey | cmdKey, "⌃⌘P")
@@ -105,7 +107,8 @@ enum Shortcut: String, CaseIterable {
         registered = []
         let actions: [(Shortcut, () -> Void)] = [
             (.scroll, { ScrollShot.shared.begin() }),
-            (.qr, { ScrollShot.shared.begin(qr: true) }),
+            (.qr, { ScrollShot.shared.begin(.qr) }),
+            (.screenText, { ScrollShot.shared.begin(.text) }),
             (.cleanLinks, { ClipboardActions.cleanLinks() }),
             (.pasteClean, { ClipboardActions.paste() }),
             (.pasteOneLine, { ClipboardActions.paste(oneLine: true) }),

@@ -114,7 +114,8 @@ import SwiftUI
         case "reloadJSON": ConfigStore.shared.load()
         case "dictate": quill?.toggleDictation()
         case "scroll": ScrollShot.shared.begin()
-        case "qr": ScrollShot.shared.begin(qr: true)
+        case "qr": ScrollShot.shared.begin(.qr)
+        case "screenText": ScrollShot.shared.begin(.text)
         case "toDesktop": destination = .desktop
         case "toClipboard": destination = .clipboard
         case "autoLinks": ClipboardWatcher.cleanLinks.toggle()

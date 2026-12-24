@@ -81,6 +81,17 @@ func readQR(_ img: CGImage) -> String? {
     return req.results?.compactMap { $0.payloadStringValue }.first
 }
 
+/// The text in a picture, line by line, in whatever language Vision finds. nil when there is none.
+func readText(_ handler: VNImageRequestHandler) throws -> String? {
+    let req = VNRecognizeTextRequest()
+    req.recognitionLevel = .accurate
+    req.usesLanguageCorrection = true
+    req.automaticallyDetectsLanguage = true
+    try handler.perform([req])
+    let lines = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    return lines.isEmpty ? nil : lines.joined(separator: "\n")
+}
+
 /// Writes the image as a single-page PDF sized to its on-screen point size.
 func savePDF(_ img: CGImage, to url: URL) -> Bool {
     let scale = NSScreen.screens.first?.backingScaleFactor ?? 1
@@ -123,6 +134,7 @@ func stitch(_ first: CGImage, strips: [CGImage]) -> CGImage? {
 
 final class ScrollShot: NSObject {
     static let shared = ScrollShot()
+    enum Mode { case scroll, qr, text }
     var overlays: [OverlayWindow] = []
     var capturing = false
     var stopRequested = false
@@ -136,10 +148,10 @@ final class ScrollShot: NSObject {
 
     @objc func stop() { stopRequested = true }
 
-    func begin(qr: Bool = false) {
+    func begin(_ mode: Mode = .scroll) {
         guard !capturing, overlays.isEmpty else { return }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if !qr, !AXIsProcessTrustedWithOptions(opts) { return }   // only scrolling needs it
+        if mode == .scroll, !AXIsProcessTrustedWithOptions(opts) { return }   // only scrolling needs it
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess(); return }
         NSApp.activate(ignoringOtherApps: true)
         for s in NSScreen.screens {
@@ -149,7 +161,11 @@ final class ScrollShot: NSObject {
             v.onDone = { [weak self] r in
                 self?.closeOverlays()
                 guard let r = r else { return }
-                if qr { self?.scanQR(r) } else { self?.run(r) }
+                switch mode {
+                case .scroll: self?.run(r)
+                case .qr: self?.scanQR(r)
+                case .text: self?.copyText(r)
+                }
             }
             w.contentView = v; w.makeKeyAndOrderFront(nil); w.makeFirstResponder(v)
             overlays.append(w)
@@ -201,6 +217,21 @@ final class ScrollShot: NSObject {
                     NSWorkspace.shared.open(url)
                 }
                 NSSound(named: "Pop")?.play()
+            }
+        }
+    }
+
+    func copyText(_ region: NSRect) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            Thread.sleep(forTimeInterval: 0.3)
+            guard let text = grab(region).flatMap({ try? readText(VNImageRequestHandler(cgImage: $0)) }) else {
+                Toast.show("No text found there", ok: false)
+                return
+            }
+            DispatchQueue.main.async {
+                let pb = NSPasteboard.general; pb.clearContents(); pb.setString(text, forType: .string)
+                let count = text.split(whereSeparator: \.isWhitespace).count
+                Toast.show("Copied \(count) word\(count == 1 ? "" : "s")")
             }
         }
     }
