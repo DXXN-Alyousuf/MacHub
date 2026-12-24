@@ -10,7 +10,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
 
-## 2.0 (beta)
+## 2.0
 
 - [x] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
 - [x] **Update alert.** Look for a new version once a day and tell people, with a link in the menu and a dot on the menu-bar icon.
