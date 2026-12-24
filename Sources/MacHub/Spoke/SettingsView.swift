@@ -558,7 +558,7 @@ struct GeneralPane: View {
                     Spacer()
                 }
                 if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary) }
-                Text("Asks GitHub once a day for the list of versions, also while Mac Hub stays open. A dot on the menu-bar icon means a new version is out. Mac Hub installs it only when you click, and only when it carries Mac Hub's own signature. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
+                Text("Asks GitHub once a day for the list of versions, also while Mac Hub stays open. The menu-bar icon turns blue when a new version is out. Mac Hub installs it only when you click, and only when it carries Mac Hub's own signature. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

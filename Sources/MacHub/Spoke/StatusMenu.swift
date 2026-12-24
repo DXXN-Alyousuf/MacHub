@@ -40,7 +40,7 @@ import SwiftUI
         updateIcon()
     }
 
-    /// The wheel mark, with a dot while a newer version is out: the message is only on screen for two seconds.
+    /// The wheel mark, blue with a dot while a newer version is out: the message is only on screen for two seconds.
     func updateIcon() {
         let update = UpdateCheck.shared.available
         item?.button?.image = update == nil ? Self.icon : Self.dotted(Self.icon)
@@ -49,6 +49,7 @@ import SwiftUI
         item?.button?.setAccessibilityLabel(text)
     }
 
+    /// The dot stays, for people who don't see the blue.
     static func dotted(_ icon: NSImage) -> NSImage {
         let img = NSImage(size: icon.size, flipped: false) { r in
             icon.draw(in: r)
@@ -56,12 +57,12 @@ import SwiftUI
             NSGraphicsContext.current?.compositingOperation = .clear
             NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
             NSGraphicsContext.current?.compositingOperation = .sourceOver
-            NSColor.black.setFill()
+            NSColor.systemBlue.setFill()
             NSBezierPath(ovalIn: dot).fill()
+            r.fill(using: .sourceIn)      // only where the mark and the dot are
             return true
         }
-        img.isTemplate = true
-        return img
+        return img      // not a template, or the menu bar would take the blue away
     }
 
     // Rebuilt on every open, so choices made in Settings apply at once.

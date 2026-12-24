@@ -82,11 +82,19 @@ private func feed(_ items: [(tag: String, page: String, draft: Bool, pre: Bool)]
     #expect(UpdateCheck.isDue(last: failed, now: now.addingTimeInterval(3_600)))
 }
 
-@Test @MainActor func updateDotKeepsTheIconATemplate() throws {
-    let plain = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in true }
+@Test @MainActor func anUpdateMakesTheIconBlueWithADot() throws {
+    let plain = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+        NSColor.black.setFill()
+        NSRect(x: 0, y: 0, width: 6, height: 18).fill()
+        return true
+    }
     let icon = StatusMenu.dotted(plain)
-    #expect(icon.isTemplate && icon.size == plain.size)
+    #expect(!icon.isTemplate && icon.size == plain.size)      // a template would lose its colour in the menu bar
     let rep = try #require(icon.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-    func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x * CGFloat(rep.pixelsWide)), y: Int(y * CGFloat(rep.pixelsHigh)))?.alphaComponent ?? -1 }
-    #expect(alpha(0.83, 0.17) == 1 && alpha(0.2, 0.8) == 0)      // a dot at the top right only
+    func color(_ x: CGFloat, _ y: CGFloat) -> NSColor? { rep.colorAt(x: Int(x * CGFloat(rep.pixelsWide)), y: Int(y * CGFloat(rep.pixelsHigh)))?.usingColorSpace(.sRGB) }
+    for spot in [color(0.15, 0.5), color(0.83, 0.17)] {      // the mark, and the dot at the top right
+        let c = try #require(spot)
+        #expect(c.alphaComponent == 1 && c.blueComponent > 0.8 && c.redComponent < 0.4)
+    }
+    #expect(color(0.7, 0.8)?.alphaComponent == 0)
 }

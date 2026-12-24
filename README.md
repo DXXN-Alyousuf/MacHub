@@ -33,7 +33,7 @@
 
 ## Install
 
-1. Download `MacHub-2.1.1.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-2.1.2.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple. Click **Done**.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
@@ -42,7 +42,7 @@ Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the f
 
 ### Updates
 
-Mac Hub looks for a new version once a day and shows a dot on its menu-bar icon. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click, and Mac Hub asks you to finish a running dictation, conversion or timer first. Coming from 2.0 or older, install the new version by hand once, as above.
+Mac Hub looks for a new version once a day and turns its menu-bar icon blue when there is one. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click, and Mac Hub asks you to finish a running dictation, conversion or timer first. Coming from 2.0 or older, install the new version by hand once, as above.
 
 If you would rather not run an app that is not notarized, [build it from source](#build-from-source).
 
