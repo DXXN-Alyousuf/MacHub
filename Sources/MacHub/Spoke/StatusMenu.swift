@@ -22,7 +22,7 @@ import SwiftUI
     /// The wheel mark, black on transparent, flagged as a template.
     static var icon: NSImage {
         let img = NSImage(named: "MenuBarIcon")
-            ?? NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "Spoke") ?? NSImage()
+            ?? NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "Mac Hub") ?? NSImage()
         img.isTemplate = true
         img.size = NSSize(width: 18, height: 18)
         return img
@@ -101,7 +101,7 @@ import SwiftUI
         case "reloadJSON": ConfigStore.shared.load()
         case "dictate": quill?.toggleDictation()
         case "scroll": ScrollShot.shared.begin()
-        case "qr": ScrollShot.shared.beginQR()
+        case "qr": ScrollShot.shared.begin(qr: true)
         case "toDesktop": destination = .desktop
         case "toClipboard": destination = .clipboard
         case "autoLinks": ClipboardWatcher.cleanLinks.toggle()

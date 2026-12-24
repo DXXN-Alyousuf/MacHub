@@ -15,8 +15,8 @@ final class QuillController: NSObject {
     private var provider: (any SpeechProvider)?
     private var target: NSRunningApplication?
     private var loadError: String?
-    private var startTask: Task<Void, Never>?
-    private var startFailed = false
+    private var startTask: Task<Bool, Never>?   // true once the recorder runs
+    private var stopTask: Task<Void, Never>?
     private var generation = 0
     private var recording = false
     private var busy = false
@@ -135,23 +135,37 @@ final class QuillController: NSObject {
         idleTask?.cancel()
         recording = true
         loadError = nil
+        generation += 1
         let token = generation
         Task {   // loads while you speak
             await ensureLoaded()
             // Without a model there is nothing to record for. The error stays on screen.
             guard provider == nil, recording, generation == token else { return }
             recording = false
-            await startTask?.value
-            recorder.cancel()
+            discardRecording()
         }
         warmOllama()
         target = NSWorkspace.shared.frontmostApplication
         show("🔴")
         Overlay.shared.show(live: true, controls: .both)
-        startFailed = false
+        let stopping = stopTask
         startTask = Task {
-            do { try await startRecorder() }
-            catch { startFailed = true; recording = false; busy = false; fail(error.localizedDescription) }
+            await stopping?.value   // a dictation cancelled a moment ago has to let go of the microphone first
+            do { try await startRecorder(); return true }
+            catch {
+                if generation == token { recording = false; busy = false; fail(error.localizedDescription) }
+                return false
+            }
+        }
+    }
+
+    /// Turns the microphone off without transcribing, once a start that is still under way is through.
+    private func discardRecording() {
+        let earlier = stopTask, starting = startTask
+        stopTask = Task {
+            await earlier?.value
+            _ = await starting?.value
+            recorder.cancel()
         }
     }
 
@@ -169,15 +183,13 @@ final class QuillController: NSObject {
         guard recording else { return }
         recording = false
         busy = true
-        generation += 1
         let token = generation
         show("⏳")
         Overlay.shared.show(text: "Transcribing…", controls: .cancel)
         let starting = startTask
         Task {
             defer { if generation == token { busy = false } }
-            await starting?.value
-            guard !startFailed else { return }
+            guard await starting?.value == true else { return }
             do { try await process(token) }
             catch { if generation == token { fail(error.localizedDescription) }; return }
             if generation == token { show("") }
@@ -188,11 +200,8 @@ final class QuillController: NSObject {
     /// Throws away the recording, or the transcription in progress.
     private func cancel() {
         generation += 1
-        if recording {
-            recording = false
-            let starting = startTask
-            Task { await starting?.value; recorder.cancel() }
-        }
+        recording = false
+        discardRecording()
         provider?.cancel()
         busy = false
         show("")
@@ -201,7 +210,8 @@ final class QuillController: NSObject {
     }
 
     private func process(_ token: Int) async throws {
-        // First, whatever happens next: only this turns the microphone off.
+        guard token == generation else { return }   // cancel() turns the microphone off itself
+        // Before anything else, so the microphone goes off whatever happens next.
         let audio = try await recorder.finish()
         defer { try? FileManager.default.removeItem(at: audio.url) }
         guard token == generation else { return }

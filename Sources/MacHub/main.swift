@@ -150,6 +150,7 @@ if args.contains("--hotkeys") {
             case "dictation": ui.pane = .dictation
             case "capture": ui.pane = .capture
             case "clipboard": ui.pane = .clipboard
+            case "permissions": ui.pane = .permissions
             default:
                 let n = Int(args[j + 1]) ?? 0
                 if store.config.wheels.indices.contains(n) { ui.pane = .wheel(store.config.wheels[n].id) }

@@ -127,7 +127,6 @@ final class ScrollShot: NSObject {
     var capturing = false
     var stopRequested = false
     let stopItem = NSMenuItem(title: "Stop Capture", action: #selector(stop), keyEquivalent: "")
-    var qrMode = false
     var stopKey: UInt32?
 
     func start() {
@@ -137,16 +136,12 @@ final class ScrollShot: NSObject {
 
     @objc func stop() { stopRequested = true }
 
-    @objc func beginQR() { qrMode = true; begin() }
-
-    @objc func begin() {
+    func begin(qr: Bool = false) {
         guard !capturing, overlays.isEmpty else { return }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if !AXIsProcessTrustedWithOptions(opts) { return }
+        if !qr, !AXIsProcessTrustedWithOptions(opts) { return }   // only scrolling needs it
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess(); return }
         NSApp.activate(ignoringOtherApps: true)
-        let isQR = qrMode
-        qrMode = false
         for s in NSScreen.screens {
             let w = OverlayWindow(contentRect: s.frame, styleMask: .borderless, backing: .buffered, defer: false)
             w.level = .screenSaver; w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
@@ -154,7 +149,7 @@ final class ScrollShot: NSObject {
             v.onDone = { [weak self] r in
                 self?.closeOverlays()
                 guard let r = r else { return }
-                if isQR { self?.scanQR(r) } else { self?.run(r) }
+                if qr { self?.scanQR(r) } else { self?.run(r) }
             }
             w.contentView = v; w.makeKeyAndOrderFront(nil); w.makeFirstResponder(v)
             overlays.append(w)

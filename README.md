@@ -6,7 +6,7 @@
 
 <p align="center">
   One small menu-bar app for file actions, dictation, scrolling screenshots and a cleaner clipboard.<br>
-  Version 1.4.1 · macOS 14 or later · Apple silicon · Apache-2.0
+  Version 1.4.2 · macOS 14 or later · Apple silicon · Apache-2.0
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 
 ## Install
 
-1. Download `MacHub-1.4.1.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-1.4.2.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
@@ -43,14 +43,14 @@ If you would rather not run an app that is not notarized, [build it from source]
 
 ### Permissions
 
-macOS asks for Accessibility at first launch and for the others when a feature first needs them.
+macOS asks for Accessibility at first launch and for the others when a feature first needs them. Settings → Permissions shows which ones are allowed and which are missing.
 
 | Permission | Needed for |
 |---|---|
 | Accessibility | Pasting dictated or cleaned text, scrolling captures |
 | Screen Recording | Scrolling captures and QR codes |
 | Microphone | Dictation |
-| Automation (Finder) | Opening the wheel for the files selected in Finder |
+| Automation (Finder) | Opening the wheel for the files selected in Finder, emptying the Trash, ejecting disks |
 | Camera | The Mirror tool only |
 
 ### Dictation setup
@@ -102,7 +102,7 @@ Wheels are stored in `~/Library/Application Support/Spoke/wheels.json`, which yo
 You need an Apple silicon Mac and Xcode 26 or later (Swift 6.2).
 
 ```bash
-swift test     # text and link cleaning tests
+swift test     # all tests
 ./build.sh     # build/Mac Hub.app and dist/MacHub-<version>.dmg
 ```
 
@@ -112,7 +112,7 @@ The first build downloads [FluidAudio](https://github.com/FluidInference/FluidAu
 |---|---|
 | `Sources/MacHub` | The app: wheels and shelf (`Spoke`), dictation (`Quill`), screen capture (`ScrollShot`), clipboard |
 | `Sources/MacHubCore` | Speech, transcript and text cleaning code without the interface |
-| `Tests` | Text and link cleaning tests |
+| `Tests` | Tests for text and link cleaning, saved files, wheels and tools |
 | `Resources` | Icons, link rules and licences |
 | `Design` | Logo sources |
 
@@ -120,8 +120,7 @@ The folder names come from the three separate apps that Mac Hub replaced. If you
 
 ## Roadmap
 
-- **App polish.** Some parts of the app are still rough. Fixing them comes before new features.
-- **Feedback.** Collect problems and ideas from people who use the app, and let them decide what comes next.
+[ROADMAP.md](ROADMAP.md) lists what is planned and what each version changed.
 
 ## Feedback
 

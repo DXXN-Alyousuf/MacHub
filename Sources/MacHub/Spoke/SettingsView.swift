@@ -7,7 +7,7 @@ enum SettingsPane: Hashable {
     case wheel(UUID)
     case shelf
     case general
-    case menu, dictation, capture, clipboard
+    case menu, dictation, capture, clipboard, permissions
 }
 
 /// UI-only state lives here (SwiftUI's @State macro needs full Xcode; this builds with plain Command Line Tools too).
@@ -17,6 +17,8 @@ final class SettingsModel {
     var pane: SettingsPane?
     var selectedWedge: UUID?
     var dictationTab = 0
+    /// Goes up when a permission may have changed, which redraws the Permissions page.
+    var permissionChecks = 0
     var autoLinks = true { didSet { MainActor.assumeIsolated { ClipboardWatcher.cleanLinks = autoLinks } } }
     var autoTidy = true { didSet { MainActor.assumeIsolated { ClipboardWatcher.tidyText = autoTidy } } }
     var menuHidden = MenuEntries.hidden { didSet { MenuEntries.hidden = menuHidden } }
@@ -52,6 +54,8 @@ struct SettingsView: View {
                 CapturePane(ui: ui)
             case .clipboard?:
                 ClipboardPane(ui: ui)
+            case .permissions?:
+                PermissionsPane(ui: ui)
             case nil:
                 Text("Select a wheel").foregroundStyle(.secondary)
             }
@@ -90,6 +94,7 @@ struct SettingsSidebar: View {
                 Label("Screen Capture", systemImage: "camera.viewfinder").tag(SettingsPane.capture)
                 Label("Clipboard", systemImage: "clipboard").tag(SettingsPane.clipboard)
                 Label("Shelf", systemImage: "tray.full").tag(SettingsPane.shelf)
+                Label("Permissions", systemImage: "lock.shield").tag(SettingsPane.permissions)
             }
             Section("Wheels") {
                 ForEach(store.config.wheels) { w in
@@ -194,7 +199,11 @@ struct WheelEditor: View {
                 WheelPreview(wheel: wheel.wrappedValue, store: store)
             }
             Section("Wheel") {
-                TextField("Name", text: wheel.name)
+                TextField("Name", text: Binding(get: { wheel.wrappedValue.name }, set: { store.rename(wheel.wrappedValue.id, to: $0) }))
+                if store.config.wheels.contains(where: { $0.id != wheel.wrappedValue.id && $0.name == wheel.wrappedValue.name }) {
+                    Text("Another wheel has this name. Wheels need different names to be included in each other.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 ModifierPicker(title: "Opens when you hold", mods: wheel.trigger)
                 ModifierPicker(title: "Also opens alone with", mods: altBinding(wheel))
                 Text(wheel.wrappedValue.isToolWheel
@@ -204,7 +213,7 @@ struct WheelEditor: View {
             }
             Section("Also include wedges from") {
                 ForEach(store.config.wheels.filter { $0.id != wheel.wrappedValue.id }) { other in
-                    Toggle(other.name, isOn: includeBinding(wheel, other.name))
+                    Toggle(other.name, isOn: includeBinding(wheel, store.includeName(other)))
                 }
             }
             Section("Wedges") {
@@ -295,7 +304,7 @@ struct WheelEditor: View {
 
     private func export(_ w: Wheel) {
         let p = NSSavePanel()
-        p.nameFieldStringValue = "\(w.name).spokewheel.json"
+        p.nameFieldStringValue = "\(w.name).wheel.json"
         p.allowedContentTypes = [.json]
         guard p.runModal() == .OK, let url = p.url else { return }
         do { try store.export(w, to: url); store.message = "Exported “\(w.name)”" }
@@ -399,7 +408,7 @@ struct WedgeEditor: View {
                 TextField("Link", text: param("url"), prompt: Text("https://example.com"))
             case "snippet":
                 TextField("Text", text: param("text"), axis: .vertical)
-                Text("Copies the text to the clipboard (Spoke never needs Accessibility, so it can't type it for you).")
+                Text("Copies the text to the clipboard.")
                     .font(.caption).foregroundStyle(.secondary)
             case "shortcut":
                 TextField("Shortcut name", text: param("name"))

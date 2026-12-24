@@ -15,6 +15,8 @@ final class ConfigStore {
     @ObservationIgnored private var knownModDate: Date?
     /// The file on disk couldn't be read, so save() must keep a copy before replacing it.
     @ObservationIgnored private var unreadable = false
+    /// Wheels whose new name clashes with another wheel's, with the name other wheels still include them by.
+    @ObservationIgnored private var includedAs: [UUID: String] = [:]
 
     let url: URL
 
@@ -106,6 +108,30 @@ final class ConfigStore {
         if let d = modDate(), d != knownModDate { load() }
     }
 
+    /// The name other wheels include this one by.
+    func includeName(_ wheel: Wheel) -> String { includedAs[wheel.id] ?? wheel.name }
+
+    /// Renames a wheel and keeps it in the wheels that include it by name.
+    func rename(_ id: UUID, to name: String) {
+        guard let i = config.wheels.firstIndex(where: { $0.id == id }) else { return }
+        var wheels = config.wheels
+        includedAs = includedAs.filter { entry in wheels.contains { $0.id == entry.key } }
+        // Of two wheels with the same name, only the first is included.
+        if wheels.first(where: { includeName($0) == includeName(wheels[i]) })?.id == id { includedAs[id] = includeName(wheels[i]) }
+        wheels[i].name = name
+
+        // Names can clash, for example halfway through typing. Those wheels keep their old include name until the clash is over,
+        // and until then nothing else can take that name.
+        var ready = wheels.filter { w in includedAs[w.id] != nil && !wheels.contains { $0.id != w.id && $0.name == w.name } }
+        while let blocked = ready.firstIndex(where: { w in
+            includedAs.contains { entry in entry.key != w.id && entry.value == w.name && !ready.contains { $0.id == entry.key } }
+        }) { ready.remove(at: blocked) }
+        let renamed = Dictionary(ready.map { (includeName($0), $0.name) }, uniquingKeysWith: { first, _ in first })
+        for w in ready { includedAs[w.id] = nil }
+        for j in wheels.indices { wheels[j].include = wheels[j].include?.map { renamed[$0] ?? $0 } }
+        config.wheels = wheels
+    }
+
     // MARK: Import / export
 
     func export(_ wheel: Wheel, to dest: URL) throws {
@@ -152,7 +178,7 @@ final class ConfigStore {
         out.wedges = expand(wheel.wedges, avail: avail)
         out.extraRings = []
         for n in wheel.include ?? [] {
-            if let other = config.wheels.first(where: { $0.name == n && $0.id != wheel.id }) {
+            if let other = config.wheels.first(where: { includeName($0) == n && $0.id != wheel.id }) {
                 out.extraRings.append(expand(other.wedges, avail: avail))
             }
         }

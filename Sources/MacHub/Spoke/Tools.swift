@@ -7,7 +7,8 @@ import IOKit.pwr_mgt
 enum Tools {
     private static var awakeID: UInt32 = 0
     private static var awakeOn = false
-    private static var timer: Timer?
+    /// Running timers by length in minutes, so a Pomodoro and a 5-minute timer can run side by side.
+    private static var timers: [Double: Timer] = [:]
     private static var sampler: NSColorSampler?
     private static var calculator: CalculatorPanel?
     private static var mirror: MirrorPanel?
@@ -53,19 +54,22 @@ enum Tools {
     // MARK: Timer
 
     private static func startTimer(minutes: Double) {
-        if let t = timer {
-            t.invalidate()
-            timer = nil
-            Toast.show("Timer cancelled")
-            return
-        }
         let label = minutes == minutes.rounded() ? "\(Int(minutes)) min" : String(format: "%.1f min", minutes)
-        timer = Timer.scheduledTimer(withTimeInterval: minutes * 60, repeats: false) { _ in
-            timer = nil
+        let on = toggleTimer(minutes: minutes) {
             NSSound(named: "Glass")?.play()
             Toast.show("Timer done · \(label)")
         }
-        Toast.show("Timer set · \(label). Run it again to cancel")
+        Toast.show(on ? "Timer set · \(label). Run it again to cancel" : "Timer cancelled · \(label)")
+    }
+
+    /// Starts a timer, or cancels the running one of the same length. Returns whether it runs now.
+    static func toggleTimer(minutes: Double, done: @escaping () -> Void) -> Bool {
+        if let running = timers.removeValue(forKey: minutes) { running.invalidate(); return false }
+        timers[minutes] = Timer.scheduledTimer(withTimeInterval: minutes * 60, repeats: false) { _ in
+            timers[minutes] = nil
+            done()
+        }
+        return true
     }
 
     // MARK: Colour picker
@@ -94,7 +98,7 @@ enum Tools {
             return
         }
         let r = IOPMAssertionCreateWithName("PreventUserIdleDisplaySleep" as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                            "Spoke keep awake" as CFString, &awakeID)
+                                            "Mac Hub keep awake" as CFString, &awakeID)
         awakeOn = r == kIOReturnSuccess
         Toast.show(awakeOn ? "Keep awake on. Run it again to turn off" : "Couldn't keep the Mac awake", ok: awakeOn)
     }
@@ -113,7 +117,7 @@ enum Tools {
         if let m = mirror { m.close(); mirror = nil; return }
         AVCaptureDevice.requestAccess(for: .video) { granted in
             DispatchQueue.main.async {
-                guard granted else { Toast.show("Camera access is off for Spoke", ok: false); return }
+                guard granted else { Toast.show("Camera access is off for Mac Hub", ok: false); return }
                 guard let m = MirrorPanel.make() else { Toast.show("No camera found", ok: false); return }
                 m.onClose = { mirror = nil }
                 mirror = m
@@ -181,7 +185,7 @@ enum Tools {
     }
 
     static func osascript(_ script: String, success: String) {
-        process("/usr/bin/osascript", ["-e", script], success: success, failure: "Couldn't run it (allow Automation for Spoke)")
+        process("/usr/bin/osascript", ["-e", script], success: success, failure: "Couldn't run it (allow Automation for Mac Hub)")
     }
 }
 

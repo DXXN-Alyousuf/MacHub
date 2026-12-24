@@ -18,7 +18,7 @@ enum FinderSelection {
         let result = script.executeAndReturnError(&err)
         if let err {
             let code = err[NSAppleScript.errorNumber] as? Int
-            Toast.show(code == -1743 ? "Allow Spoke to control Finder in System Settings → Privacy → Automation" : "Finder error \(code ?? 0)", ok: false)
+            Toast.show(code == -1743 ? "Allow Mac Hub to control Finder in System Settings → Privacy → Automation" : "Finder error \(code ?? 0)", ok: false)
             return []
         }
         guard result.numberOfItems > 0 else { return [] }

@@ -141,15 +141,24 @@ enum ActionRunner {
         case "move":
             guard let folder = wedge.params?["folder"] else { Toast.show("Move needs a “folder”", ok: false); return }
             let dest = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath, isDirectory: true)
-            var moved = 0
-            for u in urls {
-                let target = Converter.uniqueURL(dir: dest, base: u.deletingPathExtension().lastPathComponent, ext: u.pathExtension)
-                if (try? FileManager.default.moveItem(at: u, to: target)) != nil { moved += 1 }
-            }
-            Toast.show("Moved \(moved) of \(urls.count)", ok: moved == urls.count)
+            let (moved, already) = move(urls, to: dest)
+            Toast.show(already == urls.count ? "Already there" : "Moved \(moved) of \(urls.count)" + (already > 0 ? " · \(already) already there" : ""),
+                       ok: moved + already == urls.count)
         default:
             Toast.show("Unknown action “\(name)”", ok: false)
         }
+    }
+
+    /// Moves files into a folder. Files that are in it already stay as they are.
+    static func move(_ urls: [URL], to dest: URL) -> (moved: Int, already: Int) {
+        func real(_ url: URL) -> String? { try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath }
+        var moved = 0, already = 0
+        for u in urls {
+            if let folder = real(dest), real(u.deletingLastPathComponent()) == folder { already += 1; continue }
+            let target = Converter.uniqueURL(dir: dest, base: u.deletingPathExtension().lastPathComponent, ext: u.pathExtension)
+            if (try? FileManager.default.moveItem(at: u, to: target)) != nil { moved += 1 }
+        }
+        return (moved, already)
     }
 
     private static func shell(_ path: String, _ args: [String]) {

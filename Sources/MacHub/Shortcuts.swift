@@ -105,7 +105,7 @@ enum Shortcut: String, CaseIterable {
         registered = []
         let actions: [(Shortcut, () -> Void)] = [
             (.scroll, { ScrollShot.shared.begin() }),
-            (.qr, { ScrollShot.shared.beginQR() }),
+            (.qr, { ScrollShot.shared.begin(qr: true) }),
             (.cleanLinks, { ClipboardActions.cleanLinks() }),
             (.pasteClean, { ClipboardActions.paste() }),
             (.pasteOneLine, { ClipboardActions.paste(oneLine: true) }),
