@@ -133,17 +133,18 @@ import SwiftUI
         if let pane { SettingsModel.shared.pane = pane }
         NSApp.activate(ignoringOtherApps: true)
         if let w = settings { w.makeKeyAndOrderFront(nil); return }
-        let host = NSHostingController(rootView: SettingsView(store: ConfigStore.shared))
-        let w = NSWindow(contentViewController: host)
-        w.title = "Mac Hub Settings"
-        w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        w.setContentSize(NSSize(width: 940, height: 680))
-        w.isReleasedWhenClosed = false
+        let w = Self.settingsWindow()
         w.delegate = self
         if !w.setFrameUsingName("SpokeSettings") { w.center() }
         w.setFrameAutosaveName("SpokeSettings")
         settings = w
         w.makeKeyAndOrderFront(nil)
+    }
+
+    static func settingsWindow() -> NSWindow {
+        let w = Look.window("Mac Hub Settings", size: NSSize(width: 940, height: 680), SettingsView(store: ConfigStore.shared))
+        w.styleMask.insert(.resizable)
+        return w
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -209,13 +209,7 @@ final class CalculatorPanel: NSPanel, NSTextFieldDelegate {
         hasShadow = true
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let effect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 300, height: 86))
-        effect.material = .hudWindow
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 16
-        effect.layer?.masksToBounds = true
+        let effect = GlassView(frame: NSRect(x: 0, y: 0, width: 300, height: 86), radius: 16)
         field.frame = NSRect(x: 16, y: 40, width: 268, height: 30)
         field.font = .monospacedSystemFont(ofSize: 18, weight: .regular)
         field.placeholderString = "2 + 2 * 3"
@@ -387,6 +381,8 @@ final class MirrorPanel: NSPanel {
         view.wantsLayer = true
         view.layer?.cornerRadius = 18
         view.layer?.masksToBounds = true
+        view.layer?.borderWidth = 0.75
+        view.layer?.borderColor = NSColor(white: 1, alpha: 0.16).cgColor
         view.onClick = { [weak self] in self?.close() }
         let preview = AVCaptureVideoPreviewLayer(session: session)
         preview.videoGravity = .resizeAspectFill

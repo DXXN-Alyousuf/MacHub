@@ -18,8 +18,8 @@ final class Overlay {
     private let cancelButton = NSButton()
     private let doneButton = NSButton()
     private let capsule = NSStackView()
-    private let bubble = NSVisualEffectView()
-    private let capsuleBackground = NSVisualEffectView()
+    private let bubble = GlassView(radius: 16)
+    private let capsuleBackground = GlassView(radius: 20)
     private var hideTask: Task<Void, Never>?
 
     private static let ink = NSColor(calibratedWhite: 0.07, alpha: 0.96)
@@ -40,7 +40,7 @@ final class Overlay {
     }
 
     private init() {
-        Self.vibrancy(capsuleBackground, radius: 20)
+        for glass in [capsuleBackground, bubble] { glass.appearance = NSAppearance(named: .darkAqua) }   // always dark, like the pie
         capsule.orientation = .horizontal
         capsule.spacing = 10
         capsule.alignment = .centerY
@@ -57,7 +57,6 @@ final class Overlay {
                                      capsule.topAnchor.constraint(equalTo: capsuleBackground.topAnchor), capsule.bottomAnchor.constraint(equalTo: capsuleBackground.bottomAnchor)])
         capsulePanel.contentView = capsuleBackground
 
-        Self.vibrancy(bubble, radius: 16)
         label.textColor = .white
         label.font = .systemFont(ofSize: 16)
         label.alignment = .center
@@ -91,27 +90,6 @@ final class Overlay {
 
     @objc private func cancelTapped() { onCancel?() }
     @objc private func doneTapped() { onComplete?() }
-
-    private static func vibrancy(_ view: NSVisualEffectView, radius: CGFloat) {
-        view.material = .hudWindow
-        view.blendingMode = .behindWindow
-        view.state = .active
-        view.appearance = NSAppearance(named: .darkAqua)
-        view.wantsLayer = true
-        view.layer?.cornerRadius = radius
-        view.layer?.cornerCurve = .continuous
-        view.layer?.masksToBounds = true
-        view.layer?.borderWidth = 0.5
-        view.layer?.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
-    }
-
-    private static func style(_ view: NSView, radius: CGFloat) {
-        view.wantsLayer = true
-        view.layer?.backgroundColor = ink.cgColor
-        view.layer?.cornerRadius = radius
-        view.layer?.borderWidth = 1
-        view.layer?.borderColor = NSColor(calibratedWhite: 0.22, alpha: 1).cgColor
-    }
 
     /// `text` appears in the bubble above the capsule; nil hides the bubble. `live` animates the waveform.
     func show(text: String? = nil, live: Bool = false, controls: Controls = .none, hideAfter seconds: Double? = nil, force: Bool = false) {

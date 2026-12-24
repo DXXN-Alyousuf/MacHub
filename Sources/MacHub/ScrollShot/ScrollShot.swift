@@ -24,7 +24,7 @@ final class SelectionView: NSView {
         NSColor.black.withAlphaComponent(0.35).setFill(); bounds.fill()
         if let r = rect {
             NSColor.clear.setFill(); r.fill(using: .copy)
-            NSColor.systemBlue.setStroke(); let p = NSBezierPath(rect: r); p.lineWidth = 2; p.stroke()
+            NSColor.controlAccentColor.setStroke(); let p = NSBezierPath(rect: r); p.lineWidth = 2; p.stroke()
         }
     }
     var smallest: CGFloat = 20

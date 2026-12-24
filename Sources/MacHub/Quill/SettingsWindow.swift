@@ -5,27 +5,6 @@ import Carbon
 
 private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
-/// A grouped-form surface that follows light/dark mode like System Settings.
-private final class Surface: NSView {
-    private let fill: NSColor, line: NSColor?
-    init(fill: NSColor, line: NSColor?, radius: CGFloat) {
-        self.fill = fill; self.line = line
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = radius
-        layer?.cornerCurve = .continuous
-        if line != nil { layer?.borderWidth = 0.5 }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = fill.cgColor
-            layer?.borderColor = line?.cgColor
-        }
-    }
-}
-
 @MainActor private enum UI {
 
     static func text(_ string: String, size: CGFloat = 13, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
@@ -37,7 +16,7 @@ private final class Surface: NSView {
     }
 
     static func card(_ title: String, _ caption: String? = nil, _ views: [NSView]) -> NSView {
-        let box = Surface(fill: .controlBackgroundColor, line: .separatorColor, radius: 10)
+        let box = Surface(fill: Look.card, line: Look.edge, radius: Look.corner)
         var content: [NSView] = [text(title, size: 13, weight: .semibold)]
         if let caption { content.append(text(caption, size: 11, color: .secondaryLabelColor)) }
         let stack = NSStackView(views: content + views)
@@ -282,7 +261,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
             table.addTableColumn(column)
         }
         table.dataSource = self; table.delegate = self
-        table.usesAlternatingRowBackgroundColors = true
+        table.backgroundColor = .clear
         table.rowHeight = 24
     }
 
@@ -290,7 +269,8 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        scroll.borderType = .lineBorder
+        scroll.drawsBackground = false
+        Surface(fill: .quaternarySystemFill, line: Look.edge, radius: 8).fillBack(of: scroll)
         scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
         scroll.widthAnchor.constraint(equalToConstant: 540).isActive = true
         return scroll

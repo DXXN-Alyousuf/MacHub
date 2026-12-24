@@ -254,9 +254,7 @@ final class ShelfDragAllView: NSView, NSDraggingSource {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = 13
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+        Surface(fill: Look.card, line: Look.edge, radius: 13).fillBack(of: self)
         let img = NSImageView(image: NSImage(systemSymbolName: "square.stack.3d.up", accessibilityDescription: nil) ?? NSImage())
         img.contentTintColor = .secondaryLabelColor
         img.frame = NSRect(x: 10, y: 5, width: 16, height: 16)
@@ -302,7 +300,7 @@ final class ShelfDragAllView: NSView, NSDraggingSource {
     }
 }
 
-final class ShelfContentView: NSVisualEffectView, NSTableViewDataSource, NSTableViewDelegate {
+final class ShelfContentView: GlassView, NSTableViewDataSource, NSTableViewDelegate {
     static let width: CGFloat = 288
     private static let headerH: CGFloat = 46
     private static let footerH: CGFloat = 40
@@ -327,14 +325,8 @@ final class ShelfContentView: NSVisualEffectView, NSTableViewDataSource, NSTable
     private var wasCollapsed = false
     private var dragged: [URL] = []
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        material = .hudWindow
-        blendingMode = .behindWindow
-        state = .active
-        wantsLayer = true
-        layer?.cornerRadius = 16
-        layer?.masksToBounds = true
+    init(frame: NSRect) {
+        super.init(frame: frame, radius: 16)
         layer?.borderColor = NSColor.controlAccentColor.cgColor
 
         title.font = .systemFont(ofSize: 14, weight: .semibold)

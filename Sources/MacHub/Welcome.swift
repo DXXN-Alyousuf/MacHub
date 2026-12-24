@@ -24,15 +24,14 @@ final class Welcome: NSObject, NSWindowDelegate {
         page = 0
         model = Prefs.shared.speechModel
         if progress == nil { status = "" }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: WelcomeView(guide: self)))
-        w.title = "Welcome to Mac Hub"
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
+        let w = makeWindow()
         w.delegate = self
         w.center()
         window = w
         w.makeKeyAndOrderFront(nil)
     }
+
+    func makeWindow() -> NSWindow { Look.window("Welcome to Mac Hub", size: NSSize(width: 640, height: 560), WelcomeView(guide: self)) }
 
     var isOpen: Bool { window != nil }
     func close() { window?.close() }
@@ -81,8 +80,8 @@ struct WelcomeView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.horizontal, 32).padding(.top, 26)
-            Divider()
+            .padding(.horizontal, 32).padding(.top, 4)
+            .toggleStyle(RowToggle())
             HStack {
                 Button("Back") { guide.page -= 1 }.opacity(guide.page == 0 ? 0 : 1).disabled(guide.page == 0)
                 Spacer()
@@ -102,7 +101,7 @@ struct WelcomeView: View {
             }
             .padding(16)
         }
-        .frame(width: 640, height: 580)
+        .frame(width: 640).frame(maxHeight: .infinity)
     }
 
     private func heading(_ title: String, _ text: String) -> some View {
@@ -133,7 +132,7 @@ struct WelcomeView: View {
     private var tour: some View {
         VStack(spacing: 0) {
             heading("Welcome to Mac Hub", "Small tools for your files, your voice, your screen and your clipboard. They all live in the menu bar.")
-            VStack(alignment: .leading, spacing: 16) {
+            Card {
                 row("circle.hexagongrid.fill", "Wheels", "Drag files and hold ⌘ to convert, shrink, share or move them. \(press(.finder)) for a timer, colour picker, auto clicker, your apps and more.")
                 row("mic.fill", "Dictation", "\(QuillController.hint()). Your words appear in the app you are using.")
                 row("text.viewfinder", "Screen", "\(press(.screenText)) to copy text from the screen, \(press(.scroll).lowercasedFirst) to capture a long page, \(press(.qr).lowercasedFirst) to read a QR code.")
@@ -146,12 +145,7 @@ struct WelcomeView: View {
     private var permissions: some View {
         VStack(spacing: 0) {
             heading("Permissions", "Allow the ones for the features you want. The rest can wait: Mac Hub asks when a feature needs one.")
-            VStack(spacing: 10) {
-                ForEach(Permission.allCases) { permission in
-                    PermissionRow(permission: permission, ui: .shared)
-                    if permission != Permission.allCases.last { Divider() }
-                }
-            }
+            Card { ForEach(Permission.allCases) { PermissionRow(permission: $0, ui: .shared) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in SettingsModel.shared.permissionChecks += 1 }
     }
@@ -160,6 +154,7 @@ struct WelcomeView: View {
         let busy = guide.progress != nil
         return VStack(spacing: 0) {
             heading("Speech model", "Dictation needs one of these. It is downloaded once, and then your voice is turned into text on this Mac.")
+            Card {
             Picker("Speech model", selection: $guide.model) {
                 ForEach(SpeechModel.catalog) { model in
                     VStack(alignment: .leading, spacing: 1) {
@@ -178,14 +173,14 @@ struct WelcomeView: View {
                 Text(guide.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
             }
-            .padding(.top, 14)
+            }
         }
     }
 
     private var ready: some View {
         VStack(spacing: 0) {
             heading("You’re ready", "Mac Hub has no Dock icon. Look for it at the top right, in the menu bar.")
-            VStack(alignment: .leading, spacing: 18) {
+            Card {
                 row("circle.hexagongrid.fill", "Try the wheel", "\(press(.finder)). Point at a slice to see its name, then click it. Click the middle for the next wheel, or press Esc to close.")
                 row("mic.fill", "Try dictation", "Click in any text field. \(QuillController.hint()).")
                 row("gearshape.fill", "Make it yours", "Settings changes every wheel, shortcut and menu line.")
@@ -193,7 +188,7 @@ struct WelcomeView: View {
                 Divider()
                 Toggle("Tell me when a new version is out", isOn: Bindable(UpdateCheck.shared).automatic)
                 Text("Asks GitHub once a day for the list of versions. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.top, -12)
+                    .font(.caption).foregroundStyle(.secondary)
                 Button("Open Settings…") { guide.close(); StatusMenu.shared.showSettings(.general) }
             }
         }

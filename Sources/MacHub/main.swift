@@ -139,7 +139,7 @@ if args.count == 3, args[1] == "--speech-helper" {
     }
     NSApp.run()
 } else if let i = args.firstIndex(of: "--render-settings"), args.count > i + 1 {
-    // Debug: draw the Settings window to a PNG. Optional: --pane shelf|general|<wheel number>
+    // Debug: draw the Settings window to a PNG. Optional: --pane shelf|general|<wheel number>, or --welcome <page> for the guide; --height n for long pages
     _ = NSApplication.shared
     DispatchQueue.main.async {
         let store = ConfigStore.shared
@@ -159,12 +159,14 @@ if args.count == 3, args[1] == "--speech-helper" {
                 if store.config.wheels.indices.contains(n) { ui.pane = .wheel(store.config.wheels[n].id) }
             }
         }
-        let host = NSHostingView(rootView: SettingsView(store: store))
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 680), styleMask: [.titled], backing: .buffered, defer: false)
-        win.contentView = host
+        if let j = args.firstIndex(of: "--welcome"), args.count > j + 1 { Welcome.shared.page = Int(args[j + 1]) ?? 0 }
+        let win = args.contains("--welcome") ? Welcome.shared.makeWindow() : StatusMenu.settingsWindow()
+        let host = win.contentView!
+        if case .wheel(let id)? = ui.pane { ui.selectedWedge = store.config.wheels.first { $0.id == id }?.wedges.first?.id }
         win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
         win.orderBack(nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            if let j = args.firstIndex(of: "--height"), args.count > j + 1 { host.setFrameSize(NSSize(width: 940, height: Int(args[j + 1]) ?? 680)) }
             host.layoutSubtreeIfNeeded()
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)

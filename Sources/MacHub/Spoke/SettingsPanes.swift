@@ -5,21 +5,20 @@ struct MenuPane: View {
     @Bindable var ui: SettingsModel
 
     var body: some View {
-        Form {
+        Page(title: "Menu Bar") {
             ForEach(MenuEntries.groups, id: \.self) { group in
-                Section(group) {
+                Card(title: group) {
                     ForEach(MenuEntries.all.filter { $0.group == group }) { entry in
                         HStack {
                             Image(nsImage: image(entry)).frame(width: 22)
                             Toggle(entry.title, isOn: shown(entry))
-                            Spacer()
                             TextField("Icon", text: icon(entry), prompt: Text(entry.symbol))
-                                .labelsHidden().frame(width: 220)
+                                .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 200)
                         }
                     }
                 }
             }
-            Section {
+            Card {
                 Text("Icons are SF Symbol names. Leave a field empty for the default. Settings and Quit always show.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Reset Menu") {
@@ -28,8 +27,6 @@ struct MenuPane: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Menu Bar")
     }
 
     private func image(_ entry: MenuEntry) -> NSImage {
@@ -50,15 +47,15 @@ struct DictationPane: View {
     @Bindable var ui: SettingsModel
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Dictation").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             Picker("Section", selection: $ui.dictationTab) {
                 ForEach(Array(SettingsWindow.tabItems.enumerated()), id: \.offset) { Text($0.element).tag($0.offset) }
             }
             .pickerStyle(.segmented).labelsHidden()
             DictationTabs(tab: ui.dictationTab)
         }
-        .padding(18)
-        .navigationTitle("Dictation")
+        .padding([.horizontal, .bottom], 20)
         .onDisappear { SettingsWindow.shared.commit() }
     }
 }
@@ -82,20 +79,18 @@ struct CapturePane: View {
     @Bindable var ui: SettingsModel
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Save captures to", selection: $ui.captureDestination) {
+        Page(title: "Screen Capture") {
+            Card {
+                Choice(title: "Save captures to", selection: $ui.captureDestination) {
                     Text("Desktop (PDF)").tag(Destination.desktop)
                     Text("Clipboard (PNG)").tag(Destination.clipboard)
                 }
                 .pickerStyle(.radioGroup)
             }
-            Section("Shortcuts") {
+            Card(title: "Shortcuts") {
                 ForEach([Shortcut.scroll, .qr, .screenText, .stop], id: \.self) { ShortcutRow(shortcut: $0) }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Screen Capture")
         .onAppear { ui.captureDestination = destination }
     }
 }
@@ -104,23 +99,21 @@ struct ClipboardPane: View {
     @Bindable var ui: SettingsModel
 
     var body: some View {
-        Form {
-            Section("Automatic") {
+        Page(title: "Clipboard") {
+            Card(title: "Automatic") {
                 Toggle("Clean links as you copy them", isOn: $ui.autoLinks)
                 Toggle("Tidy copied text (colour codes, borders, prompts)", isOn: $ui.autoTidy)
                 Text("Line breaks are kept. To join wrapped lines, use Paste cleaned.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Shortcuts") {
+            Card(title: "Shortcuts") {
                 ForEach([Shortcut.cleanLinks, .pasteClean, .pasteOneLine], id: \.self) { ShortcutRow(shortcut: $0) }
             }
-            Section {
+            Card {
                 Text("Tracking parameters are removed with the ClearURLs rules; affiliate tags are kept. Passwords, files, pictures and styled text are left alone.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Clipboard")
         .onAppear { ui.autoLinks = ClipboardWatcher.cleanLinks; ui.autoTidy = ClipboardWatcher.tidyText }
     }
 }

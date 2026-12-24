@@ -31,10 +31,9 @@ struct SettingsView: View {
     @Bindable var ui = SettingsModel.shared
 
     var body: some View {
-        NavigationSplitView {
-            SettingsSidebar(store: store, ui: ui)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
-        } detail: {
+        HStack(spacing: 0) {
+            SettingsSidebar(store: store, ui: ui).frame(width: 236)
+            Group {
             switch ui.pane {
             case .wheel(let id)?:
                 if let i = store.config.wheels.firstIndex(where: { $0.id == id }) {
@@ -59,6 +58,8 @@ struct SettingsView: View {
             case nil:
                 Text("Select a wheel").foregroundStyle(.secondary)
             }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 900, minHeight: 620)
         .onChange(of: store.config) { _, _ in store.save() }
@@ -75,57 +76,63 @@ struct SettingsSidebar: View {
     @Bindable var store: ConfigStore
     @Bindable var ui: SettingsModel
 
+    private static let pages: [(SettingsPane, String, String)] = [
+        (.menu, "Menu Bar", "menubar.rectangle"), (.general, "General", "gearshape"), (.dictation, "Dictation", "mic"),
+        (.capture, "Screen Capture", "camera.viewfinder"), (.clipboard, "Clipboard", "clipboard"), (.shelf, "Shelf", "tray.full"),
+        (.permissions, "Permissions", "lock.shield"),
+    ]
+
+    /// The chosen page is blue like the slice you point at, also when another window is in front.
+    private func row(_ pane: SettingsPane, _ symbol: String, _ label: some View) -> some View {
+        let on = ui.pane == pane
+        return Label { label.foregroundStyle(on ? Color.white : .primary) } icon: { Image(systemName: symbol).foregroundStyle(on ? Color.white : .secondary) }
+            .listRowBackground(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Color.accentColor : .clear).padding(.horizontal, 8))
+            .tag(pane)
+    }
+
     var body: some View {
-        List(selection: $ui.pane) {
+        VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Mac Hub").font(.title3.weight(.semibold))
                     Text(AppVersion.label).font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6)
-            .selectionDisabled()
-
-            Section("Mac Hub") {
-                Label("Menu Bar", systemImage: "menubar.rectangle").tag(SettingsPane.menu)
-                Label("General", systemImage: "gearshape").tag(SettingsPane.general)
-                Label("Dictation", systemImage: "mic").tag(SettingsPane.dictation)
-                Label("Screen Capture", systemImage: "camera.viewfinder").tag(SettingsPane.capture)
-                Label("Clipboard", systemImage: "clipboard").tag(SettingsPane.clipboard)
-                Label("Shelf", systemImage: "tray.full").tag(SettingsPane.shelf)
-                Label("Permissions", systemImage: "lock.shield").tag(SettingsPane.permissions)
-            }
-            Section("Wheels") {
-                ForEach(store.config.wheels) { w in
-                    Label {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(w.name)
-                            Text(w.isToolWheel ? "Tools · \(w.wedges.count)"
-                                               : "\(w.trigger.symbols.isEmpty ? "No trigger" : "Hold " + w.trigger.symbols) · \(w.wedges.count)")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: w.isToolWheel ? "wrench.and.screwdriver" : "circle.hexagongrid")
-                    }
-                    .tag(SettingsPane.wheel(w.id))
-                }
-                .onMove { store.config.wheels.move(fromOffsets: $0, toOffset: $1) }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            list
             HStack {
-                Button { addWheel() } label: { Image(systemName: "plus") }.help("New wheel")
+                Button { addWheel() } label: { Image(systemName: "plus") }.help("New wheel").accessibilityLabel("New wheel")
                 Button { removeSelected() } label: { Image(systemName: "minus") }
-                    .help("Delete wheel")
+                    .help("Delete wheel").accessibilityLabel("Delete wheel")
                     .disabled(!canRemove)
                 Spacer()
                 Button("Import…") { importWheel() }
             }
             .buttonStyle(.borderless)
-            .padding(10)
-            .background(.bar)
+            .padding(.horizontal, 16).padding(.vertical, 10)
         }
+    }
+
+    private var list: some View {
+        List(selection: $ui.pane) {
+            Section("Mac Hub") {
+                ForEach(Self.pages, id: \.0) { page in row(page.0, page.2, Text(page.1)) }
+            }
+            Section("Wheels") {
+                ForEach(store.config.wheels) { w in
+                    row(.wheel(w.id), w.isToolWheel ? "wrench.and.screwdriver" : "circle.hexagongrid", VStack(alignment: .leading, spacing: 1) {
+                        Text(w.name)
+                        Text(w.isToolWheel ? "Tools · \(w.wedges.count)"
+                                           : "\(w.trigger.symbols.isEmpty ? "No trigger" : "Hold " + w.trigger.symbols) · \(w.wedges.count)")
+                            .font(.caption).opacity(0.7)
+                    })
+                }
+                .onMove { store.config.wheels.move(fromOffsets: $0, toOffset: $1) }
+            }
+        }
+        .listStyle(.sidebar).scrollContentBackground(.hidden)
     }
 
     private var canRemove: Bool {
@@ -194,12 +201,12 @@ struct WheelEditor: View {
 
     var body: some View {
         let wheel = $store.config.wheels[index]
-        Form {
-            Section {
+        Page(title: wheel.wrappedValue.name) {
+            Card {
                 WheelPreview(wheel: wheel.wrappedValue, store: store)
             }
-            Section("Wheel") {
-                TextField("Name", text: Binding(get: { wheel.wrappedValue.name }, set: { store.rename(wheel.wrappedValue.id, to: $0) }))
+            Card(title: "Wheel") {
+                Field(title: "Name", text: Binding(get: { wheel.wrappedValue.name }, set: { store.rename(wheel.wrappedValue.id, to: $0) }))
                 if store.config.wheels.contains(where: { $0.id != wheel.wrappedValue.id && $0.name == wheel.wrappedValue.name }) {
                     Text("Another wheel has this name. Wheels need different names to be included in each other.")
                         .font(.caption).foregroundStyle(.orange)
@@ -211,12 +218,12 @@ struct WheelEditor: View {
                      : "Wheels sharing a trigger are cycled by tapping it again. Favourites is first, so it opens first.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Also include wedges from") {
+            Card(title: "Also include wedges from") {
                 ForEach(store.config.wheels.filter { $0.id != wheel.wrappedValue.id }) { other in
                     Toggle(other.name, isOn: includeBinding(wheel, store.includeName(other)))
                 }
             }
-            Section("Wedges") {
+            Card(title: "Wedges") {
                 List(selection: $ui.selectedWedge) {
                     ForEach(wheel.wedges) { $w in
                         HStack {
@@ -230,7 +237,9 @@ struct WheelEditor: View {
                     .onMove { wheel.wrappedValue.wedges.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { wheel.wrappedValue.wedges.remove(atOffsets: $0) }
                 }
-                .frame(minHeight: 140)
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 28)
+                .frame(height: max(140, CGFloat(wheel.wrappedValue.wedges.count) * 28 + 20))
                 HStack {
                     Menu("Add Wedge") {
                         Menu("Quick convert") {
@@ -257,6 +266,7 @@ struct WheelEditor: View {
                         Button("Text snippet") { add(wheel, Wedge(type: "snippet", params: ["text": "Your text"])) }
                         Button("macOS Shortcut") { add(wheel, Wedge(type: "shortcut", params: ["name": "My Shortcut"])) }
                     }
+                    .fixedSize()
                     Button("Remove") { removeSelectedWedge(wheel) }.disabled(ui.selectedWedge == nil)
                     Spacer()
                     Button("Export Wheel…") { export(wheel.wrappedValue) }
@@ -266,7 +276,6 @@ struct WheelEditor: View {
                 WedgeEditor(wedge: wheel.wedges[wi])
             }
         }
-        .formStyle(.grouped)
     }
 
     static func kindLabel(_ w: Wedge) -> String {
@@ -371,10 +380,10 @@ struct WedgeEditor: View {
     }
 
     var body: some View {
-        Section("Selected wedge") {
+        Card(title: "Selected wedge") {
             switch wedge.type {
             case "format":
-                Picker("Convert to", selection: param("to")) {
+                Choice(title: "Convert to", selection: param("to")) {
                     ForEach(Converter.allTargets, id: \.self) { Text(Converter.displayTitle($0)).tag($0) }
                 }
             case "autoConvert":
@@ -388,48 +397,48 @@ struct WedgeEditor: View {
                 Text("Offers only what the dragged file can become. Skip lets a second wheel (More formats) show the rest. Nothing possible? The wheel falls back to actions.")
                     .font(.caption).foregroundStyle(.secondary)
             case "tool", "app":
-                TextField("App (bundle ID or path)", text: param("app"))
+                Field(title: "App (bundle ID or path)", text: param("app"))
                 if wedge.type == "tool" {
                     Text("Opens the dragged files in this app. With no files it just launches it.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             case "builtin":
-                Picker("Tool", selection: param("name")) {
+                Choice(title: "Tool", selection: param("name")) {
                     ForEach(Wedge.builtinNames, id: \.self) { Text(Wedge.builtinDefaults[$0]?.0 ?? $0).tag($0) }
                 }
                 if wedge.params?["name"] == "timer" {
-                    TextField("Minutes", text: param("minutes"), prompt: Text("5"))
+                    Field(title: "Minutes", text: param("minutes"), prompt: "5")
                 }
                 if wedge.params?["name"] == "autoClicker" {
-                    TextField("Clicks per second", text: param("speed"), prompt: Text("10"))
-                    TextField("Number of clicks", text: param("count"), prompt: Text("100"))
+                    Field(title: "Clicks per second", text: param("speed"), prompt: "10")
+                    Field(title: "Number of clicks", text: param("count"), prompt: "100")
                     Text("0.1 to 50 clicks per second, and at most 100,000 clicks. Starts after 3 seconds, so you can place the pointer. Esc or moving the mouse stops it. Some games and websites forbid auto clickers.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             case "shell":
-                TextField("Command", text: param("command"), axis: .vertical)
+                Field(title: "Command", text: param("command"), axis: .vertical)
                 Text("Runs in zsh. Dragged files arrive as \"$@\" (and $1, $2…). The first line of output is shown.")
                     .font(.caption).foregroundStyle(.secondary)
             case "url":
-                TextField("Link", text: param("url"), prompt: Text("https://example.com"))
+                Field(title: "Link", text: param("url"), prompt: "https://example.com")
             case "snippet":
-                TextField("Text", text: param("text"), axis: .vertical)
+                Field(title: "Text", text: param("text"), axis: .vertical)
                 Text("Copies the text to the clipboard.")
                     .font(.caption).foregroundStyle(.secondary)
             case "shortcut":
-                TextField("Shortcut name", text: param("name"))
+                Field(title: "Shortcut name", text: param("name"))
                 Text("Runs a macOS Shortcut by name. Dragged files are passed as its input.")
                     .font(.caption).foregroundStyle(.secondary)
             default:
-                Picker("Action", selection: param("name")) {
+                Choice(title: "Action", selection: param("name")) {
                     ForEach(Wedge.actionNames, id: \.self) { Text(Wedge.actionDefaults[$0]?.0 ?? $0).tag($0) }
                 }
-                if wedge.params?["name"] == "move" { TextField("Folder", text: param("folder"), prompt: Text("~/Desktop")) }
-                if wedge.params?["name"] == "resizeImage" { TextField("Size", text: param("size"), prompt: Text("50% or 1920")) }
+                if wedge.params?["name"] == "move" { Field(title: "Folder", text: param("folder"), prompt: "~/Desktop") }
+                if wedge.params?["name"] == "resizeImage" { Field(title: "Size", text: param("size"), prompt: "50% or 1920") }
             }
-            TextField("Title", text: title, prompt: Text(wedge.display.title))
+            Field(title: "Title", text: title, prompt: wedge.display.title)
             HStack {
-                TextField("SF Symbol", text: icon, prompt: Text(wedge.display.icon))
+                Field(title: "SF Symbol", text: icon, prompt: wedge.display.icon)
                 Menu("Pick…") {
                     ForEach(["star", "heart", "bolt", "folder", "tray", "paperplane", "square.and.arrow.up", "printer",
                              "scissors", "wand.and.stars", "photo", "doc", "film", "music.note", "lock", "cloud"], id: \.self) { s in
@@ -439,7 +448,9 @@ struct WedgeEditor: View {
                 .fixedSize()
             }
             HStack {
-                ColorPicker("Highlight colour", selection: color, supportsOpacity: false)
+                Text("Highlight colour")
+                Spacer()
+                ColorPicker("Highlight colour", selection: color, supportsOpacity: false).labelsHidden()
                 Button("Reset") { wedge.color = nil }.disabled(wedge.color == nil)
             }
         }
@@ -452,22 +463,20 @@ struct ShelfPane: View {
     private var shelf: ShelfStore { ShelfStore.shared }
 
     var body: some View {
-        Form {
-            Section {
+        Page(title: "Shelf") {
+            Card(title: "Opening", symbol: "arrow.right.to.line") {
                 Toggle("Open the shelf when a dragged file reaches a screen edge", isOn: Binding(
                     get: { shelf.edgeEnabled }, set: { shelf.edgeEnabled = $0 }))
-                Picker("Edge", selection: Binding(get: { shelf.edge }, set: { shelf.edge = $0 })) {
+                Choice(title: "Edge", selection: Binding(get: { shelf.edge }, set: { shelf.edge = $0 })) {
                     ForEach(ShelfEdge.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .disabled(!shelf.edgeEnabled)
                 Text("Hold a dragged file at that edge for a moment and the shelf slides in next to the pointer.")
                     .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Label("Opening", systemImage: "arrow.right.to.line")
             }
-            Section {
-                Picker("Dragging a file out", selection: Binding(get: { shelf.moveOnDrag }, set: { shelf.moveOnDrag = $0 })) {
+            Card(title: "Dragging out", symbol: "arrow.up.right.square") {
+                Choice(title: "Dragging a file out", selection: Binding(get: { shelf.moveOnDrag }, set: { shelf.moveOnDrag = $0 })) {
                     Text("Copies it").tag(false)
                     Text("Moves it").tag(true)
                 }
@@ -478,18 +487,14 @@ struct ShelfPane: View {
                     get: { shelf.retainAfterDrag }, set: { shelf.retainAfterDrag = $0 }))
                 Toggle("Close shelf after dragging contents out", isOn: Binding(
                     get: { shelf.closeAfterDrag }, set: { shelf.closeAfterDrag = $0 }))
-            } header: {
-                Label("Dragging out", systemImage: "arrow.up.right.square")
             }
-            Section {
+            Card(title: "Behaviour", symbol: "rectangle.compress.vertical") {
                 Toggle("Minimize inactive shelf", isOn: Binding(
                     get: { shelf.minimizeInactive }, set: { shelf.minimizeInactive = $0 }))
                 Text("The shelf shrinks to its header while the pointer is away and opens again when it returns. The shelf closes by itself when it is empty.")
                     .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Label("Behaviour", systemImage: "rectangle.compress.vertical")
             }
-            Section {
+            Card {
                 HStack {
                     Button("Show Shelf") { ShelfController.shared.show() }
                     Button("Reopen Last Shelf") { ShelfStore.shared.reopenLast() }
@@ -497,8 +502,6 @@ struct ShelfPane: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Shelf")
     }
 }
 
@@ -509,12 +512,12 @@ struct GeneralPane: View {
     @Bindable var updates = UpdateCheck.shared
 
     var body: some View {
-        Form {
-            Section {
+        Page(title: "General") {
+            Card {
                 Toggle("Enable wheels", isOn: $store.enabled)
                 Toggle("Open at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin))
             }
-            Section {
+            Card(title: "Wheel", symbol: "circle.hexagongrid") {
                 LabeledContent("Size") {
                     Slider(value: Binding(get: { store.config.wheelScale ?? 1 }, set: { store.config.wheelScale = $0 }),
                            in: 0.7...1.4)
@@ -523,17 +526,13 @@ struct GeneralPane: View {
                 Toggle("Shelf drop arc above the wheel (while dragging)", isOn: Binding(
                     get: { store.config.shelfEnabled ?? true }, set: { store.config.shelfEnabled = $0 }))
                 Toggle("Haptic feedback", isOn: Binding(get: { store.config.haptics ?? true }, set: { store.config.haptics = $0 }))
-            } header: {
-                Label("Wheel", systemImage: "circle.hexagongrid")
             }
-            Section {
+            Card(title: "Hotkey", symbol: "command") {
                 ShortcutRow(shortcut: .finder)
                 Text("Opens the wheel for the current Finder selection, or the Tools wheels when nothing is selected. Asks for Automation permission once.")
                     .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Label("Hotkey", systemImage: "command")
             }
-            Section {
+            Card(title: "Configuration", symbol: "doc.text") {
                 HStack {
                     Button("Open wheels.json") { NSWorkspace.shared.open(store.url) }
                     Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([store.url]) }
@@ -543,11 +542,9 @@ struct GeneralPane: View {
                 }
                 if let err = store.lastError { Text(err).foregroundStyle(.red).font(.caption) }
                 if let m = store.message { Text(m).font(.caption).foregroundStyle(.secondary) }
-            } header: {
-                Label("Configuration", systemImage: "doc.text")
             }
-            Section {
-                LabeledContent("Mac Hub", value: AppVersion.label)
+            Card(title: "Updates", symbol: "arrow.down.circle") {
+                LabeledContent("Mac Hub") { Text(AppVersion.label).foregroundStyle(.secondary) }
                 Button("Show the Welcome Guide") { Welcome.shared.show() }
                 Toggle("Tell me when a new version is out", isOn: $updates.automatic)
                 HStack {
@@ -555,15 +552,11 @@ struct GeneralPane: View {
                     if updates.available != nil { Button("Open Release Page") { updates.openPage() } }
                     Spacer()
                 }
-                Text(updates.status).font(.caption).foregroundStyle(.secondary)
+                if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary) }
                 Text("Asks GitHub once a day for the list of versions. GitHub sees your internet address, as any website does, and nothing else about you or this Mac. Nothing is installed by itself.")
                     .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Label("Updates", systemImage: "arrow.down.circle")
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("General")
     }
 
     private func setLogin(_ on: Bool) {

@@ -223,13 +223,7 @@ enum Toast {
                                                   accessibilityDescription: nil) ?? NSImage())
             icon.contentTintColor = working ? .secondaryLabelColor : ok ? .systemGreen : .systemOrange
             let size = NSSize(width: label.frame.width + 56, height: 40)
-            let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-            effect.material = .hudWindow
-            effect.blendingMode = .behindWindow
-            effect.state = .active
-            effect.wantsLayer = true
-            effect.layer?.cornerRadius = 20
-            effect.layer?.masksToBounds = true
+            let effect = GlassView(frame: NSRect(origin: .zero, size: size), radius: 20)
             icon.frame = NSRect(x: 14, y: 10, width: 20, height: 20)
             label.frame.origin = NSPoint(x: 40, y: (size.height - label.frame.height) / 2)
             effect.addSubview(icon)

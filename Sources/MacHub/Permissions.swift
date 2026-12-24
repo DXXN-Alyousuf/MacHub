@@ -99,16 +99,13 @@ struct PermissionsPane: View {
 
     var body: some View {
         _ = ui.permissionChecks   // read the states again after a change
-        return Form {
-            Section {
+        return Page(title: "Permissions") {
+            Card {
                 ForEach(Permission.allCases) { PermissionRow(permission: $0, ui: ui) }
-            } footer: {
                 Text("Each one is only needed for the features listed with it. You can change them at any time in System Settings → Privacy & Security.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Permissions")
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in ui.permissionChecks += 1 }
     }
 }
