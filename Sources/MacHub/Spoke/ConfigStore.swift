@@ -1,0 +1,172 @@
+import AppKit
+import Observation
+
+@Observable
+final class ConfigStore {
+    static let shared = ConfigStore()
+
+    var config = Config(wheels: [])
+    var lastError: String?
+    var message: String?
+    var enabled: Bool {
+        didSet { UserDefaults.standard.set(enabled, forKey: "enabled") }
+    }
+    @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored private var knownModDate: Date?
+
+    let url: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Spoke", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("wheels.json")
+    }()
+
+    init() {
+        enabled = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
+    }
+
+    var scale: Double { config.wheelScale ?? 1 }
+    var shelfOn: Bool { config.shelfEnabled ?? true }
+    var hapticsOn: Bool { config.haptics ?? true }
+
+    private var encoder: JSONEncoder {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return e
+    }
+
+    private func modDate() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    func load() {
+        if !FileManager.default.fileExists(atPath: url.path) {
+            config = .sample
+            save()
+            return
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            var cfg = try JSONDecoder().decode(Config.self, from: data)
+            let old = cfg.schema ?? 1
+            if old >= 3, old < Config.currentSchema {
+                // Same layout, newer defaults: keep the user's wheels and add the tool wheels.
+                try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("schema\(old).bak"))
+                // Only the wheels newer than the file, so deleted ones don't come back.
+                let missing = (old < 5 ? Config.addedWheels : []) + [Config.clipboardWheel]
+                for w in missing where !cfg.wheels.contains(where: { $0.name == w.name }) { cfg.wheels.append(w) }
+                cfg.schema = Config.currentSchema
+                config = cfg
+                save()
+                return
+            }
+            if old < Config.currentSchema {
+                // Older layout: keep a backup, install the new default wheels.
+                let backup = url.deletingLastPathComponent().appendingPathComponent("wheels.v\(old).json")
+                try? FileManager.default.removeItem(at: backup)
+                try? FileManager.default.copyItem(at: url, to: backup)
+                cfg = .sample
+                config = cfg
+                save()
+                message = "Wheels were reset for the new single-ring layout. Your old file is saved next to wheels.json as wheels.v\(old).json."
+                return
+            }
+            config = cfg
+            lastError = nil
+        } catch {
+            lastError = "wheels.json: \(error.localizedDescription)"
+        }
+        knownModDate = modDate()
+        onChange?()
+    }
+
+    func save() {
+        do {
+            try encoder.encode(config).write(to: url, options: .atomic)
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        knownModDate = modDate()
+        onChange?()
+    }
+
+    /// No background timer: the file is re-read lazily when a wheel is about to open.
+    func reloadIfChanged() {
+        if let d = modDate(), d != knownModDate { load() }
+    }
+
+    // MARK: Import / export
+
+    func export(_ wheel: Wheel, to dest: URL) throws {
+        try encoder.encode(wheel).write(to: dest, options: .atomic)
+    }
+
+    /// Accepts a single wheel, an array of wheels, or a full config file.
+    func importWheels(from src: URL) throws -> Int {
+        let data = try Data(contentsOf: src)
+        let dec = JSONDecoder()
+        var incoming: [Wheel]
+        if let w = try? dec.decode(Wheel.self, from: data) { incoming = [w] }
+        else if let ws = try? dec.decode([Wheel].self, from: data) { incoming = ws }
+        else { incoming = try dec.decode(Config.self, from: data).wheels }
+        for i in incoming.indices { incoming[i].id = UUID() }
+        config.wheels.append(contentsOf: incoming)
+        save()
+        return incoming.count
+    }
+
+    // MARK: Resolving wheels for a set of files
+
+    private func expand(_ wedges: [Wedge], avail: [String]) -> [Wedge] {
+        var out: [Wedge] = []
+        for w in wedges {
+            switch w.type {
+            case "autoConvert":
+                let limit = Int(w.params?["limit"] ?? "") ?? 12
+                let offset = Int(w.params?["offset"] ?? "") ?? 0
+                out += avail.dropFirst(offset).prefix(limit).map { Wedge(type: "format", params: ["to": $0]) }
+            case "format":
+                if avail.contains(Converter.normalize(w.params?["to"] ?? "")) { out.append(w) }
+            default:
+                out.append(w)
+            }
+        }
+        return out
+    }
+
+    /// Adapts conversions to the files, then wraps `include`d wheels as outer rings.
+    func resolved(_ wheel: Wheel, urls: [URL]) -> Wheel {
+        let avail = Converter.commonTargets(for: urls)
+        var out = wheel
+        out.wedges = expand(wheel.wedges, avail: avail)
+        out.extraRings = []
+        for n in wheel.include ?? [] {
+            if let other = config.wheels.first(where: { $0.name == n && $0.id != wheel.id }) {
+                out.extraRings.append(expand(other.wedges, avail: avail))
+            }
+        }
+        return out
+    }
+
+    /// Resolved wheels with nothing to show dropped, and duplicates removed.
+    /// (So a Convert wheel with no possible conversions collapses into the Actions wheel.)
+    func candidates(flags: NSEvent.ModifierFlags?, urls: [URL]) -> [Wheel] {
+        var seen = Set<String>()
+        var out: [Wheel] = []
+        for w in config.wheels where flags == nil || w.matches(flags!) {
+            // From the hotkey: file wheels when there are files, tool wheels when there are none.
+            if flags == nil, w.isToolWheel == !urls.isEmpty { continue }
+            let r = resolved(w, urls: urls)
+            guard !r.rings.isEmpty, seen.insert(r.signature).inserted else { continue }
+            out.append(r)
+        }
+        return out
+    }
+}
+
+enum AppVersion {
+    static var short: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
+    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
+    static var label: String { "Version \(short)" }
+}

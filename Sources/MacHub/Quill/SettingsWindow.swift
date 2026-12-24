@@ -1,0 +1,502 @@
+import AppKit
+import SwiftUI
+import MacHubCore
+import Carbon
+
+private final class FlippedView: NSView { override var isFlipped: Bool { true } }
+
+/// A grouped-form surface that follows light/dark mode like System Settings.
+private final class Surface: NSView {
+    private let fill: NSColor, line: NSColor?
+    init(fill: NSColor, line: NSColor?, radius: CGFloat) {
+        self.fill = fill; self.line = line
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+        if line != nil { layer?.borderWidth = 0.5 }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = fill.cgColor
+            layer?.borderColor = line?.cgColor
+        }
+    }
+}
+
+@MainActor private enum UI {
+
+    static func text(_ string: String, size: CGFloat = 13, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
+        let field = NSTextField(wrappingLabelWithString: string)
+        field.font = .systemFont(ofSize: size, weight: weight)
+        field.textColor = color
+        field.preferredMaxLayoutWidth = 520
+        return field
+    }
+
+    static func card(_ title: String, _ caption: String? = nil, _ views: [NSView]) -> NSView {
+        let box = Surface(fill: .controlBackgroundColor, line: .separatorColor, radius: 10)
+        var content: [NSView] = [text(title, size: 13, weight: .semibold)]
+        if let caption { content.append(text(caption, size: 11, color: .secondaryLabelColor)) }
+        let stack = NSStackView(views: content + views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 18), stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -18),
+            stack.topAnchor.constraint(equalTo: box.topAnchor, constant: 16), stack.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -16),
+        ])
+        return box
+    }
+
+    /// A tinted well with a sample inside, like the feature previews on betterwispr.com.
+    static func well(_ view: NSView) -> NSView {
+        let box = Surface(fill: .quaternarySystemFill, line: nil, radius: 8)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+            view.topAnchor.constraint(equalTo: box.topAnchor, constant: 18), view.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -18),
+            box.heightAnchor.constraint(greaterThanOrEqualToConstant: 90),
+        ])
+        return box
+    }
+
+    static func page(_ views: [NSView]) -> NSView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 0, right: 0)
+        for view in views { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        return stack
+    }
+
+    static func row(_ label: String, _ views: [NSView]) -> NSStackView {
+        let title = text(label)
+        title.alignment = .right
+        title.widthAnchor.constraint(equalToConstant: 110).isActive = true
+        let stack = NSStackView(views: [title] + views)
+        stack.spacing = 8
+        stack.alignment = .centerY
+        return stack
+    }
+
+    @MainActor static func segmented(_ labels: [String], target: AnyObject, action: Selector) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: target, action: action)
+        control.segmentStyle = .rounded
+        return control
+    }
+}
+
+@MainActor
+final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    static let shared = SettingsWindow()
+    var onShortcut: (() -> Void)?
+    var onSpeechModel: (() -> Void)?
+    var onCleanupModel: (() -> Void)?
+
+    private let prefs = Prefs.shared
+    private let store = DataStore.shared
+    private let container = NSView()
+    private var tabs: [NSView] = []
+    private var selectedTab = 0
+    static let tabItems = ["General", "Style", "Vocabulary", "History", "Insights"]
+
+    // General
+    private let overlayEnabled = NSButton(checkboxWithTitle: "Show the floating bar", target: nil, action: nil)
+    private let overlayBubble = NSButton(checkboxWithTitle: "Show the text bubble above it", target: nil, action: nil)
+    private let overlayButtons = NSButton(checkboxWithTitle: "Show ✕ cancel and ✓ done buttons", target: nil, action: nil)
+    private let overlayPosition = NSPopUpButton()
+    private static let positions = [("bottomCenter", "Bottom center"), ("topCenter", "Top center"), ("bottomLeft", "Bottom left"),
+                                    ("bottomRight", "Bottom right"), ("topLeft", "Top left"), ("topRight", "Top right")]
+    private let accessibility = UI.text("", size: 12, color: .secondaryLabelColor)
+    private let mode = NSPopUpButton()
+    private let ollama = NSPopUpButton(), speech = NSPopUpButton(), output = NSPopUpButton()
+    private let language = NSTextField(), extra = NSTextField()
+    private let status = UI.text("", size: 12, color: .secondaryLabelColor)
+    private static let speechModels = SpeechModel.catalog.filter { $0.engine != .apple && $0.engine != .api }
+    private static let outputs = [("pasteKeep", "Paste, and keep a copy on the clipboard"), ("paste", "Paste only (restore my clipboard)"), ("clipboard", "Clipboard only")]
+
+    // Style
+    private var cleanup = NSSegmentedControl(), context = NSSegmentedControl(), tone = NSSegmentedControl()
+    private let cleanupSample = UI.text("", size: 14), cleanupCaption = UI.text("", size: 12, color: .secondaryLabelColor)
+    private let toneSample = UI.text("", size: 14)
+
+    // Vocabulary, History, Insights
+    private let vocabTable = NSTableView(), historyTable = NSTableView()
+    private let rawLabel = UI.text("Select a dictation to see what you said.", size: 12, color: .secondaryLabelColor)
+    private let insights = NSStackView()
+
+    /// The view holding one of the tabs, for Mac Hub's settings window. Built on first use.
+    func view(forTab index: Int) -> NSView {
+        if tabs.isEmpty { tabs = [generalTab(), styleTab(), vocabularyTab(), historyTab(), insightsTab()] }
+        if selectedTab != index || container.subviews.isEmpty {
+            selectedTab = index
+            tabChanged()
+        }
+        return container
+    }
+
+    /// Saves text fields that are still being edited.
+    func commit() {
+        guard !tabs.isEmpty else { return }
+        languageChanged(); extraChanged()
+    }
+
+    @objc private func tabChanged() {
+        container.subviews.forEach { $0.removeFromSuperview() }
+        let view = tabs[selectedTab]
+        view.removeFromSuperview()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        let document = FlippedView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(view)
+        let scroll = NSScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = document
+        container.addSubview(scroll)
+        let clip = scroll.contentView
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: container.topAnchor), scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            document.topAnchor.constraint(equalTo: clip.topAnchor), document.leadingAnchor.constraint(equalTo: clip.leadingAnchor), document.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            view.topAnchor.constraint(equalTo: document.topAnchor), view.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -12), view.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -8),
+        ])
+        reload()
+    }
+
+    private func generalTab() -> NSView {
+        speech.addItems(withTitles: Self.speechModels.map { "\($0.name) (\($0.sizeLabel))" })
+        speech.target = self; speech.action = #selector(speechChanged)
+        output.addItems(withTitles: Self.outputs.map(\.1))
+        output.target = self; output.action = #selector(outputChanged)
+        ollama.target = self; ollama.action = #selector(ollamaChanged)
+        language.placeholderString = "en"; language.target = self; language.action = #selector(languageChanged)
+        language.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        extra.placeholderString = "e.g. “Use British spelling.”"; extra.target = self; extra.action = #selector(extraChanged)
+        extra.widthAnchor.constraint(greaterThanOrEqualToConstant: 330).isActive = true
+        mode.addItems(withTitles: ["Hold to talk", "Press to toggle"])
+        mode.target = self; mode.action = #selector(modeChanged)
+        for (box, action) in [(overlayEnabled, #selector(overlayChanged)), (overlayBubble, #selector(overlayChanged)), (overlayButtons, #selector(overlayChanged))] {
+            box.target = self; box.action = action
+        }
+        overlayPosition.addItems(withTitles: Self.positions.map(\.1))
+        overlayPosition.target = self; overlayPosition.action = #selector(overlayChanged)
+        let preview = NSButton(title: "Preview", target: self, action: #selector(previewOverlay))
+        let refresh = NSButton(title: "Refresh", target: self, action: #selector(reloadOllama))
+        let download = NSButton(title: "Download / load", target: self, action: #selector(downloadSpeech))
+        return UI.page([
+            UI.card("Dictate anywhere", "Hold the shortcut and release, or press once to start and again to stop. The text lands in the app you were using.", [UI.row("Shortcut", [NSHostingView(rootView: ShortcutField(shortcut: .dictate))]), UI.row("Mode", [mode])]),
+            UI.card("Models", "Speech is transcribed on this Mac. Cleanup runs on a local Ollama model.", [
+                UI.row("Speech model", [speech, download]), UI.row("Cleanup model", [ollama, refresh]), UI.row("Language", [language]), status]),
+            UI.card("Floating bar", "The capsule that appears while you dictate.", [overlayEnabled, UI.row("Position", [overlayPosition, preview]), overlayBubble, overlayButtons]),
+            UI.card("Output", nil, [UI.row("After dictating", [output]), UI.row("Cleanup notes", [extra]), UI.row("Accessibility", [accessibility, NSButton(title: "Open settings", target: self, action: #selector(openAccessibility))])]),
+        ])
+    }
+
+    private func styleTab() -> NSView {
+        cleanup = UI.segmented(["None", "Light", "Medium"], target: self, action: #selector(cleanupChanged))
+        context = UI.segmented(["Personal", "Work", "Email", "Other"], target: self, action: #selector(contextChanged))
+        tone = UI.segmented(["Formal", "Casual", "Very casual"], target: self, action: #selector(toneChanged))
+        let cleanupBox = NSStackView(views: [cleanup, cleanupSample])
+        cleanupBox.orientation = .vertical; cleanupBox.spacing = 14
+        let toneBox = NSStackView(views: [context, toneSample])
+        toneBox.orientation = .vertical; toneBox.spacing = 14
+        return UI.page([
+            UI.card("Cleanup you choose", nil, [UI.well(cleanupBox), cleanupCaption]),
+            UI.card("A style for every app", "Mac Hub picks the tone from the app you dictate into. Casual drops the final period, very casual drops capitals too, and formal leaves your words alone. Tones apply to English.", [UI.well(toneBox), tone]),
+        ])
+    }
+
+    private func vocabularyTab() -> NSView {
+        configure(vocabTable, columns: [("phrase", "When I say", 230), ("replacement", "Write", 230)], editable: true)
+        let add = NSButton(title: "Add", target: self, action: #selector(addVocabulary))
+        let remove = NSButton(title: "Remove", target: self, action: #selector(removeVocabulary))
+        return UI.page([UI.card("Vocabulary", "Fix names and jargon. “post gress” → “Postgres”. Replacements run after cleanup, and your words also guide the cleanup model.",
+                                [scroll(vocabTable, height: 300), NSStackView(views: [add, remove])])])
+    }
+
+    private func historyTab() -> NSView {
+        configure(historyTable, columns: [("date", "When", 130), ("text", "Text", 330)], editable: false)
+        let copy = NSButton(title: "Copy", target: self, action: #selector(copyCleaned))
+        let original = NSButton(title: "Copy original", target: self, action: #selector(copyOriginal))
+        let delete = NSButton(title: "Delete", target: self, action: #selector(deleteHistory))
+        let clear = NSButton(title: "Clear all", target: self, action: #selector(clearHistory))
+        return UI.page([UI.card("History", "Dictations stay on this Mac, with the raw and the cleaned text.",
+                                [scroll(historyTable, height: 250), rawLabel, NSStackView(views: [copy, original, delete, clear])])])
+    }
+
+    private func insightsTab() -> NSView {
+        insights.orientation = .vertical
+        insights.alignment = .leading
+        insights.spacing = 14
+        return UI.page([UI.card("Insights", "Counted from your history on this Mac.", [UI.well(insights)])])
+    }
+
+    private func configure(_ table: NSTableView, columns: [(String, String, CGFloat)], editable: Bool) {
+        for (id, title, width) in columns {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+            column.title = title; column.width = width; column.isEditable = editable
+            table.addTableColumn(column)
+        }
+        table.dataSource = self; table.delegate = self
+        table.usesAlternatingRowBackgroundColors = true
+        table.rowHeight = 24
+    }
+
+    private func scroll(_ table: NSTableView, height: CGFloat) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .lineBorder
+        scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
+        scroll.widthAnchor.constraint(equalToConstant: 540).isActive = true
+        return scroll
+    }
+
+    // MARK: Reload
+
+    private func reload() {
+        mode.selectItem(at: prefs.mode == "toggle" ? 1 : 0)
+        overlayEnabled.state = prefs.overlayEnabled ? .on : .off
+        overlayBubble.state = prefs.overlayBubble ? .on : .off
+        overlayButtons.state = prefs.overlayButtons ? .on : .off
+        if let index = Self.positions.firstIndex(where: { $0.0 == prefs.overlayPosition }) { overlayPosition.selectItem(at: index) }
+        for box in [overlayBubble, overlayButtons, overlayPosition] as [NSControl] { box.isEnabled = prefs.overlayEnabled }
+        if let index = Self.speechModels.firstIndex(where: { $0.id == prefs.speechModel }) { speech.selectItem(at: index) }
+        if let index = Self.outputs.firstIndex(where: { $0.0 == prefs.output }) { output.selectItem(at: index) }
+        language.stringValue = prefs.language
+        accessibility.stringValue = AXIsProcessTrusted() ? "Allowed ✓" : "Not allowed. Mac Hub can’t paste until you turn it on."
+        extra.stringValue = prefs.extraInstructions
+        reloadOllama()
+        cleanup.selectedSegment = CleanupLevel.allCases.firstIndex { $0.rawValue == prefs.cleanup } ?? 2
+        if context.selectedSegment < 0 { context.selectedSegment = 0 }
+        refreshStyle()
+        vocabTable.reloadData()
+        historyTable.reloadData()
+        refreshInsights()
+    }
+
+    private var selectedContext: StyleContext { StyleContext.allCases[max(0, context.selectedSegment)] }
+
+    private func refreshStyle() {
+        let level = CleanupLevel(rawValue: prefs.cleanup) ?? .medium
+        let words: [(String, Bool)] = [("and", false), ("uh uh", true), ("we can build", false), ("um", true), ("the export.", false)]
+        let sample = NSMutableAttributedString()
+        for (word, struck) in words {
+            var attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor]
+            if struck && level != .none {
+                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                attributes[.foregroundColor] = NSColor.tertiaryLabelColor
+            }
+            sample.append(NSAttributedString(string: word + " ", attributes: attributes))
+        }
+        cleanupSample.attributedStringValue = sample
+        cleanupCaption.stringValue = switch level {
+        case .none: "None keeps every word."
+        case .light: "Light drops English ums, repeats and false starts."
+        case .medium: "Medium also edits for clarity with your Ollama cleanup model."
+        }
+        let tones = selectedContext.tones
+        tone.segmentCount = tones.count
+        for (index, item) in tones.enumerated() { tone.setLabel(Self.name(item), forSegment: index) }
+        tone.selectedSegment = tones.firstIndex(of: prefs.tone(for: selectedContext)) ?? 0
+        toneSample.stringValue = StyleFormatter.apply(tones[max(0, tone.selectedSegment)], to: "Hey, are you around for dinner tonight? Let's do 7 if that works for you.")
+    }
+
+    private static func name(_ tone: StyleTone) -> String {
+        switch tone { case .formal: "Formal"; case .casual: "Casual"; case .veryCasual: "Very casual"; case .excited: "Excited" }
+    }
+
+    private func refreshInsights() {
+        insights.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let history = store.history
+        let words = history.reduce(0) { $0 + $1.words }
+        let minutes = history.reduce(0) { $0 + $1.duration } / 60
+        let cleaned = history.reduce(0) { $0 + $1.cleanedWords }
+        let calendar = Calendar.current
+        let days = Set(history.map { calendar.startOfDay(for: $0.date) })
+        var streak = 0
+        var day = calendar.startOfDay(for: Date())
+        if !days.contains(day) { day = calendar.date(byAdding: .day, value: -1, to: day)! }
+        while days.contains(day) { streak += 1; day = calendar.date(byAdding: .day, value: -1, to: day)! }
+        func stat(_ value: String, _ label: String) -> NSView {
+            let stack = NSStackView(views: [UI.text(value, size: 26, weight: .regular), UI.text(label, size: 12, color: .secondaryLabelColor)])
+            stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0
+            return stack
+        }
+        let numbers = NSStackView(views: [stat(words.formatted(), "words"), stat(minutes > 0 ? Int(Double(words) / minutes).formatted() : "0", "wpm"),
+                                          stat(cleaned.formatted(), "words cleaned"), stat("🔥 \(streak)", "day streak")])
+        numbers.spacing = 40
+        insights.addArrangedSubview(numbers)
+        insights.addArrangedSubview(DotGrid(history: history))
+    }
+
+    // MARK: Actions
+
+    @objc private func reloadOllama() {
+        Task {
+            if !(await OllamaControl.isUp()) {
+                status.stringValue = "Starting Ollama…"
+                _ = await OllamaControl.ensureRunning()
+                status.stringValue = ""
+            }
+            let installed = (try? await Ollama.installedModels()) ?? []
+            ollama.removeAllItems()
+            ollama.addItem(withTitle: "Off (no AI cleanup)")
+            var names = installed
+            if !prefs.ollamaModel.isEmpty, !names.contains(prefs.ollamaModel) { names.append(prefs.ollamaModel) }
+            ollama.addItems(withTitles: names)
+            ollama.selectItem(withTitle: prefs.ollamaModel.isEmpty ? "Off (no AI cleanup)" : prefs.ollamaModel)
+            if installed.isEmpty { status.stringValue = "Couldn’t list Ollama models. Is Ollama running?" }
+            else if status.stringValue.hasPrefix("Couldn") { status.stringValue = "" }
+        }
+    }
+    @objc private func ollamaChanged() {
+        let title = ollama.titleOfSelectedItem ?? ""
+        prefs.ollamaModel = title.hasPrefix("Off") ? "" : title
+        onCleanupModel?()
+    }
+    @objc private func speechChanged() {
+        prefs.speechModel = Self.speechModels[speech.indexOfSelectedItem].id
+        status.stringValue = "Loading speech model…"
+        onSpeechModel?()
+    }
+    @objc private func downloadSpeech() {
+        let model = Self.speechModels[speech.indexOfSelectedItem]
+        prefs.speechModel = model.id
+        status.stringValue = "Downloading \(model.name) (\(model.sizeLabel))…"
+        Task {
+            let provider = model.makeProvider()
+            provider.onProgress = { [weak self] value in self?.status.stringValue = "Downloading \(model.name): \(Int(value * 100))%" }
+            do {
+                try await provider.prepare(model: model, download: true)
+                status.stringValue = "\(model.name) is installed."
+                onSpeechModel?()
+            } catch { status.stringValue = "Download failed: \(error.localizedDescription)" }
+        }
+    }
+    @objc private func modeChanged() {
+        prefs.mode = mode.indexOfSelectedItem == 1 ? "toggle" : "hold"
+        onShortcut?()
+    }
+    @objc private func overlayChanged() {
+        prefs.overlayEnabled = overlayEnabled.state == .on
+        prefs.overlayBubble = overlayBubble.state == .on
+        prefs.overlayButtons = overlayButtons.state == .on
+        prefs.overlayPosition = Self.positions[overlayPosition.indexOfSelectedItem].0
+        for box in [overlayBubble, overlayButtons, overlayPosition] as [NSControl] { box.isEnabled = prefs.overlayEnabled }
+        previewOverlay()
+    }
+    @objc private func previewOverlay() {
+        Overlay.shared.show(text: "Can we move the design review to Thursday at 3?", live: false, controls: .both, hideAfter: 2.5)
+    }
+    @objc private func openAccessibility() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+    @objc private func outputChanged() { prefs.output = Self.outputs[output.indexOfSelectedItem].0 }
+    @objc private func languageChanged() {
+        let value = language.stringValue.trimmingCharacters(in: .whitespaces)
+        prefs.language = value.isEmpty ? "en" : value
+    }
+    @objc private func extraChanged() { prefs.extraInstructions = extra.stringValue }
+    @objc private func cleanupChanged() { prefs.cleanup = CleanupLevel.allCases[cleanup.selectedSegment].rawValue; refreshStyle() }
+    @objc private func contextChanged() { refreshStyle() }
+    @objc private func toneChanged() {
+        prefs.setTone(selectedContext.tones[tone.selectedSegment], for: selectedContext)
+        refreshStyle()
+    }
+    @objc private func addVocabulary() {
+        store.vocabulary.append(VocabularyEntry(phrase: "", replacement: ""))
+        vocabTable.reloadData()
+        vocabTable.editColumn(0, row: store.vocabulary.count - 1, with: nil, select: true)
+    }
+    @objc private func removeVocabulary() {
+        let row = vocabTable.selectedRow
+        guard row >= 0 else { return }
+        store.vocabulary.remove(at: row)
+        vocabTable.reloadData()
+    }
+    private var selectedHistory: HistoryItem? { historyTable.selectedRow >= 0 ? store.history[historyTable.selectedRow] : nil }
+    @objc private func copyCleaned() { copy(selectedHistory?.text) }
+    @objc private func copyOriginal() { copy(selectedHistory?.raw) }
+    private func copy(_ text: String?) {
+        guard let text else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+    @objc private func deleteHistory() {
+        guard historyTable.selectedRow >= 0 else { return }
+        store.history.remove(at: historyTable.selectedRow)
+        historyTable.reloadData(); refreshInsights()
+    }
+    @objc private func clearHistory() {
+        store.history = []
+        historyTable.reloadData(); refreshInsights()
+    }
+
+    // MARK: Tables
+
+    func numberOfRows(in tableView: NSTableView) -> Int { tableView === vocabTable ? store.vocabulary.count : store.history.count }
+
+    func tableView(_ tableView: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
+        if tableView === vocabTable {
+            let entry = store.vocabulary[row]
+            return column?.identifier.rawValue == "phrase" ? entry.phrase : entry.replacement
+        }
+        let item = store.history[row]
+        return column?.identifier.rawValue == "date" ? item.date.formatted(date: .abbreviated, time: .shortened) : item.text
+    }
+
+    func tableView(_ tableView: NSTableView, setObjectValue object: Any?, for column: NSTableColumn?, row: Int) {
+        guard tableView === vocabTable, let value = object as? String else { return }
+        if column?.identifier.rawValue == "phrase" { store.vocabulary[row].phrase = value } else { store.vocabulary[row].replacement = value }
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard (notification.object as? NSTableView) === historyTable else { return }
+        rawLabel.stringValue = selectedHistory.map { "Original: \($0.raw)" } ?? "Select a dictation to see what you said."
+    }
+
+}
+
+/// Weeks of dictation as dots, darker for busier days.
+private final class DotGrid: NSView {
+    private let counts: [Date: Int]
+
+    init(history: [HistoryItem]) {
+        let calendar = Calendar.current
+        counts = Dictionary(history.map { (calendar.startOfDay(for: $0.date), $0.words) }, uniquingKeysWith: +)
+        super.init(frame: NSRect(x: 0, y: 0, width: 470, height: 96))
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 470).isActive = true
+        heightAnchor.constraint(equalToConstant: 96).isActive = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let columns = 26, rows = 7
+        let peak = max(1, counts.values.max() ?? 1)
+        for column in 0..<columns {
+            for row in 0..<rows {
+                let offset = (columns - 1 - column) * 7 + (rows - 1 - row)
+                guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+                let share = Double(counts[day] ?? 0) / Double(peak)
+                let shade: CGFloat = share == 0 ? 0.88 : share < 0.34 ? 0.65 : share < 0.67 ? 0.4 : 0.08
+                NSColor(calibratedWhite: shade, alpha: 1).setFill()
+                NSBezierPath(ovalIn: NSRect(x: CGFloat(column) * 18 + 2, y: CGFloat(rows - 1 - row) * 13 + 2, width: 9, height: 9)).fill()
+            }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+Mac Hub
+Copyright 2026 Mac Hub contributors
+Licensed under the Apache License, Version 2.0 (Apache-2.0.txt in the app, LICENSE in the source).
+
+BetterWispr (dictation: Sources/MacHubCore/{Audio,Domain,Integrations,Notes,Speech,Transcription})
+Copyright 2026 Kartik Labhshetwar. Apache-2.0.
+Source: https://github.com/opennookorg/betterwispr
+Changed files say so in their first line; the others are unmodified.
+
+OpenPaste (Sources/MacHubCore/Clipboard/TextCleaner.swift and its tests)
+Copyright (c) 2026 Retention Corp. MIT: openpaste-MIT.txt
+Source: https://github.com/retention-corp/openpaste
+The HTML paths were removed; names and addresses in the tests were replaced.
+
+ClearURLs rules (clearurls-rules.json), unmodified. LGPL-3.0-or-later: ClearURLs-rules-LGPL-3.0.txt
+Source: https://gitlab.com/ClearURLs/rules (snapshot from github.com/ClearURLs/Addon tests/fixtures, 2026-11-17).
+LGPL-3.0 builds on GPL-3.0: https://www.gnu.org/licenses/gpl-3.0.txt
+Replace the file to update the rules.
+
+FluidAudio 0.17.5 (linked into the app). Apache-2.0: FluidAudio-Apache-2.0.txt
+Source: https://github.com/FluidInference/FluidAudio
+Its third-party parts: the other FluidAudio-*.txt files.
+
+Speech models are not included. They are downloaded on request and keep their own licences.

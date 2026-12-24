@@ -1,0 +1,261 @@
+import AppKit
+import AVFoundation
+import MacHubCore
+import Carbon
+
+// Mac Hub: hold ⌥Space, speak, release. Parakeet/Whisper transcribes on-device, an Ollama model
+// cleans the text, and it is pasted into the app you were using (or copied to the clipboard).
+// AppKit only, so it builds with the Command Line Tools (no SwiftUI macros needed).
+//
+// Settings live in the Settings window (menu bar icon → Settings…).
+
+@MainActor
+final class QuillController: NSObject {
+    private let recorder = AudioRecorder()
+    private var provider: (any SpeechProvider)?
+    private var target: NSRunningApplication?
+    private var loadError: String?
+    private var startTask: Task<Void, Never>?
+    private var startFailed = false
+    private var generation = 0
+    private var recording = false
+    private var busy = false
+    private var hotKey: UInt32?
+    private var loadTask: Task<Void, Never>?
+    private var idleTask: Task<Void, Never>?
+
+    private let prefs = Prefs.shared
+
+    private var settings: AppSettings {
+        var settings = AppSettings()
+        if !prefs.ollamaModel.isEmpty { settings.notesModel = prefs.ollamaModel }
+        return settings
+    }
+
+    func start() {
+        if !AXIsProcessTrusted() {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        }
+        registerHotKey()
+        recorder.onLevel = { Overlay.shared.levels = $0 }
+        Overlay.shared.onCancel = { [weak self] in self?.cancel() }
+        Overlay.shared.onComplete = { [weak self] in self?.end() }
+        SettingsWindow.shared.onShortcut = { [weak self] in
+            self?.registerHotKey()
+        }
+        SettingsWindow.shared.onCleanupModel = { [weak self] in self?.warmOllama() }
+        SettingsWindow.shared.onSpeechModel = { [weak self] in Task { await self?.prepare() } }
+        if CommandLine.arguments.contains("--demo") {
+            Overlay.shared.show(text: "Can we move the design review to Thursday at 3?", live: true, controls: .both, hideAfter: 20)
+        }
+        if !UserDefaults.standard.bool(forKey: "launched") {
+            UserDefaults.standard.set(true, forKey: "launched")
+            openSettings()
+        }
+    }
+
+    static func hint() -> String {
+        let prefs = Prefs.shared
+        if prefs.shortcutLabel.isEmpty { return "Dictate from the menu" }
+        return prefs.mode == "toggle" ? "Press \(prefs.shortcutLabel) to start and stop" : "Hold \(prefs.shortcutLabel) to dictate"
+    }
+
+    private func warmOllama() {
+        guard prefs.cleanup == "medium", !prefs.ollamaModel.isEmpty else { return }
+        let model = prefs.ollamaModel
+        Task { await OllamaControl.warm(model) }
+    }
+
+    func openSettings() { StatusMenu.shared.showSettings(.dictation) }
+    var isRecording: Bool { recording }
+    func toggleDictation() { recording ? end() : begin() }
+
+    private func show(_ title: String) { StatusMenu.shared.dictationTitle = title }
+
+    /// Models load on first use and are released after a few idle minutes, so an idle Quill stays small.
+    private func ensureLoaded() async {
+        if provider != nil { return }
+        if loadTask == nil { loadTask = Task { await prepare(); loadTask = nil } }
+        await loadTask?.value
+    }
+
+    private func scheduleIdleUnload() {
+        idleTask?.cancel()
+        idleTask = Task {
+            try? await Task.sleep(for: .seconds(300))
+            guard !Task.isCancelled, !recording, !busy else { return }
+            provider = nil
+        }
+    }
+
+    private func prepare() async {
+        let id = prefs.speechModel
+        guard let model = SpeechModel.catalog.first(where: { $0.id == id }) else { return fail("Unknown speech model \(id)") }
+        provider = nil
+        loadError = nil
+        let provider = model.makeProvider()
+        do { try await provider.prepare(model: model, download: false) }
+        catch { return fail("\(model.name) isn’t downloaded. Open Settings and click Download / load.") }
+        self.provider = provider
+        loadError = nil
+        show("")
+    }
+
+    private func fail(_ message: String) {
+        loadError = message
+        show("⚠️")
+        Overlay.shared.show(text: message.count > 60 ? String(message.prefix(57)) + "…" : message, hideAfter: 4)
+        FileHandle.standardError.write(Data("Mac Hub: \(message)\n".utf8))
+    }
+
+    // MARK: Hotkey (hold to talk)
+
+    private func registerHotKey() {
+        if let hotKey { HotKeyCenter.shared.unregister(hotKey) }
+        hotKey = nil
+        if prefs.shortcutLabel.isEmpty { return show("") }   // removed in Settings; the menu still dictates
+        hotKey = HotKeyCenter.shared.register(keyCode: prefs.keyCode, modifiers: prefs.modifiers,
+            handler: { [weak self] in MainActor.assumeIsolated { self?.hotkeyPressed() } },
+            onRelease: { [weak self] in MainActor.assumeIsolated { self?.hotkeyReleased() } })
+        if hotKey == nil { fail("\(prefs.shortcutLabel) is used by another app") } else { show("") }
+    }
+
+    // MARK: Dictation
+
+    private func hotkeyPressed() {
+        if prefs.mode == "toggle" { recording ? end() : begin() } else { begin() }
+    }
+
+    private func hotkeyReleased() {
+        if prefs.mode != "toggle" { end() }
+    }
+
+    private func begin() {
+        guard !recording, !busy else { return }
+        idleTask?.cancel()
+        recording = true
+        loadError = nil
+        Task { await ensureLoaded() }   // loads while you speak
+        warmOllama()
+        target = NSWorkspace.shared.frontmostApplication
+        show("🔴")
+        Overlay.shared.show(live: true, controls: .both)
+        startFailed = false
+        startTask = Task {
+            do { try await startRecorder() }
+            catch { startFailed = true; recording = false; busy = false; fail(error.localizedDescription) }
+        }
+    }
+
+    /// Starts the recorder, first clearing a recording left over from an earlier interrupted start.
+    private func startRecorder() async throws {
+        do { try await recorder.start() }
+        catch AudioRecordingError.alreadyRecording {
+            recorder.cancel()
+            try await recorder.start()
+        }
+    }
+
+    /// Stops recording and transcribes.
+    private func end() {
+        guard recording else { return }
+        recording = false
+        busy = true
+        generation += 1
+        let token = generation
+        show("⏳")
+        Overlay.shared.show(text: "Transcribing…", controls: .cancel)
+        let starting = startTask
+        Task {
+            defer { if generation == token { busy = false } }
+            await starting?.value
+            guard !startFailed else { return }
+            do { try await process(token) }
+            catch { if generation == token { fail(error.localizedDescription) }; return }
+            if generation == token { show("") }
+            scheduleIdleUnload()
+        }
+    }
+
+    /// Throws away the recording, or the transcription in progress.
+    private func cancel() {
+        generation += 1
+        if recording {
+            recording = false
+            let starting = startTask
+            Task { await starting?.value; recorder.cancel() }
+        }
+        provider?.cancel()
+        busy = false
+        show("")
+        Overlay.shared.hide()
+        scheduleIdleUnload()
+    }
+
+    private func process(_ token: Int) async throws {
+        await ensureLoaded()
+        guard token == generation, let provider else { return }
+        let audio = try await recorder.finish()
+        guard token == generation else { return }
+        defer { try? FileManager.default.removeItem(at: audio.url) }
+        guard audio.hasSpeech else { Overlay.shared.show(text: "Didn’t hear anything", hideAfter: 1.5); return }
+        let language = prefs.language
+        let entries = DataStore.shared.vocabulary
+        let raw = try await provider.transcribe(audioURL: audio.url, language: language, vocabulary: VocabularyProcessor.hints(entries))
+        guard token == generation else { return }
+        let recognized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !recognized.isEmpty else { Overlay.shared.hide(); return }
+
+        // Same order as BetterWispr: light cleanup, spoken commands, optional LLM edit, tone, vocabulary.
+        let level = CleanupLevel(rawValue: prefs.cleanup) ?? .medium
+        let english = TranscriptCleaner.isEnglish(recognized, language: language)
+        var spoken = level == .none ? recognized : TranscriptCleaner.clean(recognized, language: language)
+        spoken = VocabularyProcessor.correctedCommands(entries, in: spoken).text
+        if english { spoken = VoiceCommands.apply(spoken) }
+        let context = AppCategory(bundleID: target?.bundleIdentifier).style
+        let tone = prefs.tone(for: context)
+        var note: String?
+        if english, level == .medium, !prefs.ollamaModel.isEmpty {
+            Overlay.shared.show(text: recognized, controls: .cancel)
+            if await OllamaControl.ensureRunning() {
+                guard token == generation else { return }
+                let polished = await TranscriptPolisher.polish(spoken, settings: settings, vocabulary: VocabularyProcessor.hints(entries),
+                                                               context: nil, instructions: prefs.extraInstructions)
+                guard token == generation else { return }
+                if let polished { spoken = polished.trimmingCharacters(in: .whitespacesAndNewlines) }
+                else if spoken.split(whereSeparator: \.isWhitespace).count >= 4 { note = "Ollama didn’t clean this one, so it’s the light cleanup only" }
+            } else {
+                guard token == generation else { return }
+                note = "Ollama isn’t running, so no AI cleanup"
+            }
+            spoken = StyleFormatter.apply(tone, to: spoken)
+        } else if english {
+            spoken = StyleFormatter.apply(tone, to: spoken)
+        }
+        let text = VocabularyProcessor.corrected(entries, in: spoken).text
+        guard !text.isEmpty else { Overlay.shared.hide(); return }
+
+        DataStore.shared.add(HistoryItem(date: Date(), raw: recognized, text: text, app: target?.localizedName ?? "",
+                                         model: prefs.speechModel, duration: audio.duration))
+        Overlay.shared.show(text: text)
+        if prefs.output == "clipboard" {
+            _ = try await ClipboardIntegration().deliver(text, to: nil)
+            Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 3)
+        } else {
+            let trusted = AXIsProcessTrusted()
+            let result = try await FocusedAppIntegration(keepsCopy: prefs.output == "pasteKeep").deliver(text, to: target)
+            if result == .copiedForManualPaste {
+                let reason = trusted ? "you switched apps" : "Mac Hub needs Accessibility"
+                Overlay.shared.show(text: "Copied (\(reason)). Press ⌘V to paste", hideAfter: 4)
+                if !trusted { Self.requestAccessibility() }
+            } else {
+                Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 3)
+            }
+        }
+    }
+
+    /// Asks macOS to show the Accessibility prompt, which lists Mac Hub so it can be switched on.
+    static func requestAccessibility() {
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    }
+}
