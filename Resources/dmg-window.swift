@@ -2,16 +2,15 @@
 // Usage: swift dmg-window.swift <mounted volume> <version>     or: --picture <png> <version>
 import AppKit
 
-let size = NSSize(width: 680, height: 420)
+let size = NSSize(width: 680, height: 536), canvas = size.height + 100      // the picture is taller than the window, so that a bar at the bottom never uncovers a white strip
 let app = NSPoint(x: 180, y: 232), folder = NSPoint(x: 500, y: 232)      // from the top left, as Finder counts
 let iconSize = 112.0
 
 // MARK: The picture
 
 func draw(version: String) {
-    // Taller than the window, so that a bar at the bottom never uncovers a white strip.
     NSGradient(starting: NSColor(white: 0.985, alpha: 1), ending: NSColor(red: 0.88, green: 0.90, blue: 0.94, alpha: 1))!
-        .draw(in: NSRect(x: 0, y: 0, width: size.width, height: 520), angle: 90)
+        .draw(in: NSRect(x: 0, y: 0, width: size.width, height: canvas), angle: 90)
 
     func text(_ s: String, _ y: CGFloat, _ font: NSFont, _ color: NSColor) {
         let t = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color])
@@ -58,17 +57,35 @@ func draw(version: String) {
     ring.lineWidth = 2.5; ring.setLineDash([9, 7], count: 2, phase: 0)
     blue.withAlphaComponent(0.75).setStroke()
     ring.stroke()
+
+    // What to do about the warning, because Apple has not checked the app (no notarization).
+    let strip = NSRect(x: 24, y: 386, width: size.width - 48, height: 126)
+    NSColor(white: 1, alpha: 0.85).setFill()
+    NSBezierPath(roundedRect: strip, xRadius: 16, yRadius: 16).fill()
+    text("macOS blocks Mac Hub the first time, because Apple hasn’t checked it. To open it:", strip.minY + 15, .systemFont(ofSize: 13.5, weight: .semibold), NSColor(white: 0.12, alpha: 1))
+    let steps = ["Open Mac Hub. In the warning, click *Done*.", "Open *System Settings* and then *Privacy & Security*.", "Scroll down and click *Open Anyway*."]
+    for (i, step) in steps.enumerated() {
+        let x = strip.minX + 18 + CGFloat(i) * 202, line = NSMutableAttributedString()
+        blue.setFill()
+        circle(NSPoint(x: x + 12, y: strip.minY + 64), 12).fill()
+        let number = NSAttributedString(string: "\(i + 1)", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: NSColor.white])
+        number.draw(at: NSPoint(x: x + 12 - number.size().width / 2, y: strip.minY + 64 - number.size().height / 2))
+        for (n, part) in step.components(separatedBy: "*").enumerated() {      // *bold*
+            line.append(NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: n % 2 == 1 ? .semibold : .regular), .foregroundColor: NSColor(white: 0.18, alpha: 1)]))
+        }
+        line.draw(with: NSRect(x: x + 32, y: strip.minY + 55, width: 156, height: 60), options: .usesLineFragmentOrigin)
+    }
 }
 
 func picture(version: String) -> [NSBitmapImageRep] {
     [1, 2].map { scale in      // plain and Retina
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: 520 * scale, bitsPerSample: 8, samplesPerPixel: 4,
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(canvas) * scale, bitsPerSample: 8, samplesPerPixel: 4,
                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let cg = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
-        cg.translateBy(x: 0, y: 520 * CGFloat(scale)); cg.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+        cg.translateBy(x: 0, y: canvas * CGFloat(scale)); cg.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
         NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
         draw(version: version)
-        rep.size = NSSize(width: size.width, height: 520)
+        rep.size = NSSize(width: size.width, height: canvas)
         return rep
     }
 }

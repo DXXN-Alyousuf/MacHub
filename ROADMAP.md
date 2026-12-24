@@ -9,6 +9,10 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
 
+## 2.1.1
+
+- [x] The install window shows how to open Mac Hub when macOS blocks it the first time
+
 ## 2.1
 
 - [x] **Updates that install themselves.** One click in the menu or in Settings downloads the new version, checks that it really comes from Mac Hub, replaces the app and opens it again. Your settings and permissions stay. A running dictation, conversion or timer comes first.

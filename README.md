@@ -33,9 +33,9 @@
 
 ## Install
 
-1. Download `MacHub-2.1.0.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-2.1.1.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
-3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple.
+3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple. Click **Done**.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
 Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the first time; Settings → General shows it again.
