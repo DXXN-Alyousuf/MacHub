@@ -23,7 +23,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] Cancelling a dictation and starting again at once works
 - [x] Tests that save files and read them back
 
-## Planned
+## Planned features
 
 - [ ] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
 - [ ] **Update alert.** Tell people when a new version is out, with a link to it.
