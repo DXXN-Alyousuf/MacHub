@@ -3,11 +3,16 @@ import AVFoundation
 import MacHubCore
 import Carbon
 
-// Mac Hub: hold ⌥Space, speak, release. Parakeet/Whisper transcribes on-device, an Ollama model
-// cleans the text, and it is pasted into the app you were using (or copied to the clipboard).
+// Mac Hub: hold ⌥Space, speak, release. A speech model on this Mac (or OpenRouter, if switched on) hears it, a
+// language model tidies the text, and it is pasted into the app you were using (or copied to the clipboard).
 // AppKit only, so it builds with the Command Line Tools (no SwiftUI macros needed).
 //
 // Settings live in the Settings window (menu bar icon → Settings…).
+
+struct DictationError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
 
 @MainActor
 final class QuillController: NSObject {
@@ -17,6 +22,7 @@ final class QuillController: NSObject {
     private var loadError: String?
     private var startTask: Task<Bool, Never>?   // true once the recorder runs
     private var stopTask: Task<Void, Never>?
+    private var processTask: Task<Void, Never>?
     private var generation = 0
     private var recording = false
     private var busy = false
@@ -26,16 +32,11 @@ final class QuillController: NSObject {
 
     private let prefs = Prefs.shared
 
-    private var settings: AppSettings {
-        var settings = AppSettings()
-        if !prefs.ollamaModel.isEmpty { settings.notesModel = prefs.ollamaModel }
-        return settings
-    }
-
     func start() {
         if !AXIsProcessTrusted() {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         }
+        Self.dropOldRecording()
         registerHotKey()
         recorder.onLevel = { Overlay.shared.levels = $0 }
         Overlay.shared.onCancel = { [weak self] in self?.cancel() }
@@ -61,7 +62,7 @@ final class QuillController: NSObject {
     }
 
     private func warmOllama() {
-        guard prefs.cleanup == "medium", !prefs.ollamaModel.isEmpty else { return }
+        guard prefs.cleanup == "medium", !prefs.routerTidy, !prefs.ollamaModel.isEmpty else { return }
         let model = prefs.ollamaModel
         Task { await OllamaControl.warm(model) }
     }
@@ -95,7 +96,7 @@ final class QuillController: NSObject {
         loadError = nil
         let provider = model.makeProvider()
         do { try await provider.prepare(model: model, download: false) }
-        catch { return fail("\(model.name) isn’t downloaded. Open Settings and click Download / load.") }
+        catch { return fail(error.localizedDescription) }
         self.provider = provider
         loadError = nil
         show("")
@@ -104,7 +105,7 @@ final class QuillController: NSObject {
     private func fail(_ message: String) {
         loadError = message
         show("⚠️")
-        Overlay.shared.show(text: message.count > 60 ? String(message.prefix(57)) + "…" : message, hideAfter: 4)
+        Overlay.shared.show(text: message.count > 150 ? String(message.prefix(147)) + "…" : message, hideAfter: message.count > 60 ? 7 : 4)
         FileHandle.standardError.write(Data("Mac Hub: \(message)\n".utf8))
     }
 
@@ -138,6 +139,7 @@ final class QuillController: NSObject {
         generation += 1
         let token = generation
         Task {   // loads while you speak
+            guard !prefs.routerSpeech else { return }   // then the model here is only the fallback
             await ensureLoaded()
             // Without a model there is nothing to record for. The error stays on screen.
             guard provider == nil, recording, generation == token else { return }
@@ -171,6 +173,7 @@ final class QuillController: NSObject {
 
     /// Starts the recorder, first clearing a recording left over from an earlier interrupted start.
     private func startRecorder() async throws {
+        recorder.microphone = prefs.microphone
         do { try await recorder.start() }
         catch AudioRecordingError.alreadyRecording {
             recorder.cancel()
@@ -187,7 +190,7 @@ final class QuillController: NSObject {
         show("⏳")
         Overlay.shared.show(text: "Transcribing…", controls: .cancel)
         let starting = startTask
-        Task {
+        processTask = Task {
             defer { if generation == token { busy = false } }
             guard await starting?.value == true else { return }
             do { try await process(token) }
@@ -202,6 +205,7 @@ final class QuillController: NSObject {
         generation += 1
         recording = false
         discardRecording()
+        processTask?.cancel()
         provider?.cancel()
         busy = false
         show("")
@@ -209,21 +213,112 @@ final class QuillController: NSObject {
         scheduleIdleUnload()
     }
 
+    // MARK: Retry
+
+    /// The last recording that couldn't be recognized. It stays until it works, another one fails, or a week has passed.
+    nonisolated static let keptRecording = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appending(path: "Quill/Last failed recording.caf")
+    private static let keptFor: TimeInterval = 7 * 86_400
+
+    var canRetry: Bool { !recording && !busy && FileManager.default.fileExists(atPath: Self.keptRecording.path) }
+
+    func retry() {
+        guard canRetry else { return }
+        idleTask?.cancel()
+        generation += 1
+        let token = generation
+        busy = true
+        target = NSWorkspace.shared.frontmostApplication
+        show("⏳")
+        Overlay.shared.show(text: "Transcribing…", controls: .cancel)
+        processTask = Task {
+            defer { if generation == token { busy = false } }
+            let seconds = (try? AVAudioFile(forReading: Self.keptRecording)).map { Double($0.length) / $0.processingFormat.sampleRate }
+            do { try await deliver(Self.keptRecording, duration: seconds ?? 0, token) }
+            catch { if generation == token { fail(error.localizedDescription) }; return }
+            if generation == token { show("") }
+            scheduleIdleUnload()
+        }
+    }
+
+    /// Nothing you said is thrown away because a model or the internet let you down.
+    static func keep(_ url: URL, as kept: URL = keptRecording) {
+        guard url != kept else { return }
+        try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: kept)
+        try? FileManager.default.moveItem(at: url, to: kept)
+        // Counts from now, not from when the recording was made.
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: kept.path)
+    }
+
+    static func dropOldRecording(_ kept: URL = keptRecording) {
+        guard let made = try? FileManager.default.attributesOfItem(atPath: kept.path)[.modificationDate] as? Date,
+              Date().timeIntervalSince(made) > keptFor else { return }
+        try? FileManager.default.removeItem(at: kept)
+    }
+
+    // MARK: Recording → text → your app
+
     private func process(_ token: Int) async throws {
         guard token == generation else { return }   // cancel() turns the microphone off itself
         // Before anything else, so the microphone goes off whatever happens next.
         let audio = try await recorder.finish()
-        defer { try? FileManager.default.removeItem(at: audio.url) }
-        guard token == generation else { return }
+        guard token == generation, audio.hasSpeech else {
+            try? FileManager.default.removeItem(at: audio.url)
+            if token == generation { Overlay.shared.show(text: "Didn’t hear anything", hideAfter: 1.5) }
+            return
+        }
+        try await deliver(audio.url, duration: audio.duration, token)
+    }
+
+    private func router() async throws -> OpenRouter {
+        guard let key = await APIKey.value() else { throw DictationError("There’s no OpenRouter key. Add it in Settings → Dictation") }
+        return OpenRouter(key: key)
+    }
+
+    /// OpenRouter hears it when that is switched on. If that fails, the model on this Mac does.
+    private func recognize(_ url: URL, _ token: Int) async throws -> (text: String, model: String, note: String?) {
+        let language = prefs.spokenLanguage, hints = VocabularyProcessor.hints(DataStore.shared.vocabulary)
+        var online: (any Error)?
+        if prefs.routerSpeech {
+            do {
+                let router = try await router()
+                let wav = try await Task.detached { OpenRouter.wav(from: try ParakeetProvider.samples(of: url)) }.value
+                let text = try await router.transcribe(wav: wav, model: prefs.routerSpeechModel, language: language, vocabulary: hints)
+                if text.contains(where: { !$0.isWhitespace }) { return (text, prefs.routerSpeechModel, nil) }
+                throw DictationError("OpenRouter heard no words")
+            } catch {
+                guard token == generation else { throw CancellationError() }
+                // A model that doesn't know the language would only write nonsense.
+                let known = SpeechModel.catalog.first { $0.id == prefs.speechModel }?.languages
+                if let known, let code = SpeechModel.engineLanguage(language), !known.contains(code) { throw error }
+                online = error
+            }
+        }
         await ensureLoaded()
-        guard token == generation, let provider else { return }
-        guard audio.hasSpeech else { Overlay.shared.show(text: "Didn’t hear anything", hideAfter: 1.5); return }
-        let language = prefs.language
-        let entries = DataStore.shared.vocabulary
-        let raw = try await provider.transcribe(audioURL: audio.url, language: language, vocabulary: VocabularyProcessor.hints(entries))
+        guard token == generation else { throw CancellationError() }
+        guard let provider else { throw online ?? DictationError(loadError ?? "The speech model couldn’t be loaded") }
+        let text = try await provider.transcribe(audioURL: url, language: language, vocabulary: hints)
+        return (text, prefs.speechModel, online.map { "\(Self.sentence($0)). This Mac heard it instead" })
+    }
+
+    private func deliver(_ url: URL, duration: Double, _ token: Int) async throws {
+        let heard: (text: String, model: String, note: String?)
+        do { heard = try await recognize(url, token) }
+        catch {
+            guard token == generation else {   // cancelled: a new recording goes, one kept from before stays
+                if url != Self.keptRecording { try? FileManager.default.removeItem(at: url) }
+                return
+            }
+            Self.keep(url)
+            throw DictationError("\(Self.sentence(error)). Your recording is kept: choose Retry Last Dictation in the menu")
+        }
+        guard token == generation || url != Self.keptRecording else { return }
+        try? FileManager.default.removeItem(at: url)
         guard token == generation else { return }
-        let recognized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !recognized.isEmpty else { Overlay.shared.hide(); return }
+        let entries = DataStore.shared.vocabulary, language = prefs.spokenLanguage
+        let recognized = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !recognized.isEmpty else { Overlay.shared.show(text: "No words in that recording", hideAfter: 1.5); return }
 
         // Same order as BetterWispr: light cleanup, spoken commands, optional LLM edit, tone, vocabulary.
         let level = CleanupLevel(rawValue: prefs.cleanup) ?? .medium
@@ -233,33 +328,30 @@ final class QuillController: NSObject {
         if english { spoken = VoiceCommands.apply(spoken) }
         let context = AppCategory(bundleID: target?.bundleIdentifier).style
         let tone = prefs.tone(for: context)
-        var note: String?
-        if english, level == .medium, !prefs.ollamaModel.isEmpty {
+        var note = heard.note
+        // The small models on this Mac are only trusted with English.
+        if level == .medium, prefs.routerTidy || (english && !prefs.ollamaModel.isEmpty) {
             Overlay.shared.show(text: recognized, controls: .cancel)
-            if await OllamaControl.ensureRunning() {
-                guard token == generation else { return }
-                let polished = await TranscriptPolisher.polish(spoken, settings: settings, vocabulary: VocabularyProcessor.hints(entries),
-                                                               context: nil, instructions: prefs.extraInstructions)
+            do {
+                let polished = try await TranscriptPolisher.polish(spoken, system: polishPrompt(), chat: try await chat())
                 guard token == generation else { return }
                 if let polished { spoken = polished.trimmingCharacters(in: .whitespacesAndNewlines) }
-                else if spoken.split(whereSeparator: \.isWhitespace).count >= 4 { note = "Ollama didn’t clean this one, so it’s the light cleanup only" }
-            } else {
+                else if spoken.split(whereSeparator: \.isWhitespace).count >= 4 { note = note ?? "The cleanup model changed too much, so it’s the light cleanup only" }
+            } catch {
                 guard token == generation else { return }
-                note = "Ollama isn’t running, so no AI cleanup"
+                note = note ?? "\(Self.sentence(error)). Light cleanup only"
             }
-            spoken = StyleFormatter.apply(tone, to: spoken)
-        } else if english {
-            spoken = StyleFormatter.apply(tone, to: spoken)
         }
+        if english { spoken = StyleFormatter.apply(tone, to: spoken) }
         let text = VocabularyProcessor.corrected(entries, in: spoken).text
         guard !text.isEmpty else { Overlay.shared.hide(); return }
 
         DataStore.shared.add(HistoryItem(date: Date(), raw: recognized, text: text, app: target?.localizedName ?? "",
-                                         model: prefs.speechModel, duration: audio.duration))
+                                         model: heard.model, duration: duration))
         Overlay.shared.show(text: text)
         if prefs.output == "clipboard" {
             _ = try await ClipboardIntegration().deliver(text, to: nil)
-            Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 3)
+            Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 5)
         } else {
             let trusted = AXIsProcessTrusted()
             let result = try await FocusedAppIntegration(keepsCopy: prefs.output == "pasteKeep").deliver(text, to: target)
@@ -268,9 +360,29 @@ final class QuillController: NSObject {
                 Overlay.shared.show(text: "Copied (\(reason)). Press ⌘V to paste", hideAfter: 4)
                 if !trusted { Self.requestAccessibility() }
             } else {
-                Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 3)
+                Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 5)
             }
         }
+    }
+
+    private static func sentence(_ error: any Error) -> String {
+        let text = error.localizedDescription
+        return text.hasSuffix(".") ? String(text.dropLast()) : text
+    }
+
+    private func polishPrompt() -> String {
+        TranscriptPolisher.system(vocabulary: VocabularyProcessor.hints(DataStore.shared.vocabulary), instructions: prefs.extraInstructions)
+    }
+
+    /// Who tidies the text: OpenRouter when that is switched on, else Ollama on this Mac.
+    private func chat() async throws -> TranscriptPolisher.Chat {
+        if prefs.routerTidy {
+            let router = try await router(), model = prefs.routerTextModel
+            return { try await router.chat(model: model, system: $0, user: $1, timeout: max($2, 20)) }
+        }
+        guard await OllamaControl.ensureRunning() else { throw DictationError("Ollama isn’t running") }
+        let model = prefs.ollamaModel
+        return { try await Ollama.chat(model: model, system: $0, user: $1, timeout: $2) }
     }
 
     /// Asks macOS to show the Accessibility prompt, which lists Mac Hub so it can be switched on.

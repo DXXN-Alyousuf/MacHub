@@ -35,8 +35,9 @@ if args.contains("--hotkeys") {
             let text = try await provider.transcribe(audioURL: URL(fileURLWithPath: args[i + 1]), language: "en", vocabulary: [])
             print("heard:", text)
             if await OllamaControl.isUp() {
-                var settings = AppSettings(); settings.notesModel = "llama3.2:3b"
-                print("cleaned:", await TranscriptPolisher.polish(text, settings: settings, vocabulary: [], context: nil) ?? "(not cleaned)")
+                print("cleaned:", try await TranscriptPolisher.polish(text, system: TranscriptPolisher.system(vocabulary: [])) {
+                    try await Ollama.chat(model: "llama3.2:3b", system: $0, user: $1, timeout: $2)
+                } ?? "(not cleaned)")
             } else { print("Ollama is not running; cleanup skipped") }
             exit(0)
         } catch { print("ERROR:", error.localizedDescription); exit(1) }

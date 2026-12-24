@@ -74,18 +74,24 @@ public enum TranscriptPolisher {
         </SYSTEM_INSTRUCTIONS>
         """
 
-    /// Edits English dictation with the Ollama model named in settings; nil means keep the light cleanup.
-    public static func polish(_ text: String, settings: AppSettings, vocabulary: [String], context: DictationContext?, instructions extra: String = "") async -> String? {
+    /// A chat turn: system text, user text and a timeout in, the reply out.
+    public typealias Chat = @Sendable (String, String, TimeInterval) async throws -> String
+
+    public static func system(vocabulary: [String], context: DictationContext? = nil, instructions extra: String = "") -> String {
+        ([instructions] + sources(vocabulary: vocabulary, context: context, instructions: extra)).joined(separator: "\n\n")
+    }
+
+    /// Edits a dictation with `chat`. nil means the reply wasn't usable, so keep the light cleanup.
+    public static func polish(_ text: String, system: String, chat: Chat) async throws -> String? {
         let words = text.split(whereSeparator: \.isWhitespace).count
-        guard words >= 4, let model = settings.notesModel, !model.isEmpty else { return nil }
-        let system = ([instructions] + sources(vocabulary: vocabulary, context: context, instructions: extra)).joined(separator: "\n\n")
+        guard words >= 4 else { return nil }
         // A cold model can outlast the first timeout, so try up to three times; other failures give up at once.
         for attempt in 1...3 {
             do {
-                let reply = try await Ollama.chat(model: model, system: system, user: message(for: text), timeout: TimeInterval(7 + words / 10))
+                let reply = try await chat(system, message(for: text), TimeInterval(7 + words / 10))
                 return accepted(filtered(reply), for: text)
             } catch {
-                guard attempt < 3, !Task.isCancelled, (error as? URLError)?.code == .timedOut else { break }
+                guard attempt < 3, !Task.isCancelled, (error as? URLError)?.code == .timedOut else { throw error }
             }
         }
         return nil

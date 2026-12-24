@@ -17,7 +17,7 @@ public enum Ollama {
     }
 
     /// One non-streaming chat turn: system instructions plus a user message, returning the reply text.
-    static func chat(model: String, system: String, user: String, timeout: TimeInterval) async throws -> String {
+    public static func chat(model: String, system: String, user: String, timeout: TimeInterval) async throws -> String {
         let body: [String: Any] = [
             "model": model, "stream": false, "think": false, "keep_alive": "2m",
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],

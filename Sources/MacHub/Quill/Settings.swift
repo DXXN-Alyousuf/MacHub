@@ -25,6 +25,30 @@ final class Prefs {
         get { defaults.string(forKey: "language") ?? "en" }
         set { defaults.set(newValue, forKey: "language") }
     }
+    /// nil lets the model find the language itself.
+    var spokenLanguage: String? { language == "auto" ? nil : language }
+    /// nil follows the Mac's own input setting.
+    var microphone: AudioInputDevice? {
+        get { defaults.data(forKey: "microphone").flatMap { try? JSONDecoder().decode(AudioInputDevice.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "microphone") }
+    }
+    // OpenRouter is off until its boxes are ticked. The key itself is in the keychain (APIKey).
+    var routerSpeech: Bool {
+        get { defaults.bool(forKey: "routerSpeech") }
+        set { defaults.set(newValue, forKey: "routerSpeech") }
+    }
+    var routerTidy: Bool {
+        get { defaults.bool(forKey: "routerTidy") }
+        set { defaults.set(newValue, forKey: "routerTidy") }
+    }
+    var routerSpeechModel: String {
+        get { defaults.string(forKey: "routerSpeechModel") ?? "openai/whisper-large-v3-turbo" }
+        set { defaults.set(newValue, forKey: "routerSpeechModel") }
+    }
+    var routerTextModel: String {
+        get { defaults.string(forKey: "routerTextModel") ?? "google/gemini-3.5-flash-lite" }
+        set { defaults.set(newValue, forKey: "routerTextModel") }
+    }
     var extraInstructions: String {
         get { defaults.string(forKey: "extraInstructions") ?? "" }
         set { defaults.set(newValue, forKey: "extraInstructions") }

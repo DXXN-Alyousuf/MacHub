@@ -2,8 +2,7 @@
 import Foundation
 
 public enum SpeechEngine: String, Codable, Sendable {
-    /// `api` is kept for the consumer's filter; no API engine ships in MacHub, so the catalog never contains one.
-    case apple, parakeet, api
+    case apple, parakeet
 }
 
 public struct SpeechModel: Identifiable, Hashable, Sendable {
@@ -43,7 +42,7 @@ public struct SpeechModel: Identifiable, Hashable, Sendable {
     ]
 
     public static let catalog: [SpeechModel] = [
-        .init(id: "apple", name: "Apple on-device", detail: "Uses an available macOS language pack. No cloud fallback.",
+        .init(id: "apple", name: "Apple on-device", detail: "Apple's dictation, with more languages than Parakeet. Runs on this Mac.",
               sizeLabel: "System managed", engine: .apple, modelName: "apple"),
         .init(id: "parakeet-ultra", name: "Parakeet Ultra", detail: "Parakeet TDT v3 further trained by Moondream for fewer mistakes, with punctuation, the same 25 European languages and the same speed.",
               sizeLabel: "~730 MB", engine: .parakeet, modelName: "parakeet-ultra", languages: parakeetV3Languages),
@@ -85,13 +84,14 @@ extension SpeechModel {
     @MainActor public func makeProvider() -> any SpeechProvider {
         switch engine {
         case .parakeet: ParakeetProvider()
-        case .apple, .api: AppleSpeechProvider()
+        case .apple: AppleSpeechProvider()
         }
     }
 }
 
 public enum SpeechError: LocalizedError, Sendable {
     case modelNotInstalled(String)
+    case languageNotInstalled(String)
     case invalidModel
     case notPrepared
     case busy
@@ -104,7 +104,8 @@ public enum SpeechError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .modelNotInstalled(let name): "Download \(name) in Models first. Transcription never downloads files."
+        case .modelNotInstalled(let name): "\(name) isn’t downloaded. Open Settings and click Download / load."
+        case .languageNotInstalled(let name): "\(name) isn’t downloaded. Open Settings and click Download / load."
         case .invalidModel: "This speech provider cannot load the selected model."
         case .notPrepared: "Prepare a speech model before starting dictation."
         case .busy: "A speech operation is already running."

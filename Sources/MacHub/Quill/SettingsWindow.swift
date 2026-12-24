@@ -94,7 +94,7 @@ private final class Surface: NSView {
 }
 
 @MainActor
-final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSComboBoxDelegate {
     static let shared = SettingsWindow()
     var onShortcut: (() -> Void)?
     var onSpeechModel: (() -> Void)?
@@ -117,9 +117,21 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private let accessibility = UI.text("", size: 12, color: .secondaryLabelColor)
     private let mode = NSPopUpButton()
     private let ollama = NSPopUpButton(), speech = NSPopUpButton(), output = NSPopUpButton()
-    private let language = NSTextField(), extra = NSTextField()
+    private let language = NSPopUpButton(), microphone = NSPopUpButton(), extra = NSTextField()
+    private var languages: [String] = [], microphones: [AudioInputDevice?] = [nil]
     private let status = UI.text("", size: 12, color: .secondaryLabelColor)
-    private static let speechModels = SpeechModel.catalog.filter { $0.engine != .apple && $0.engine != .api }
+    private static let speechModels = SpeechModel.catalog
+    // What Whisper-type models know, for speech recognition online.
+    private static let onlineLanguages = ["af", "ar", "az", "be", "bg", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "fa", "fi", "fr", "gl",
+                                          "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "kk", "kn", "ko", "lt", "lv", "mi", "mk", "mr", "ms", "ne", "nl",
+                                          "no", "pl", "pt", "ro", "ru", "sk", "sl", "sr", "sv", "sw", "ta", "th", "tl", "tr", "uk", "ur", "vi", "zh"]
+
+    // OpenRouter
+    private let key = NSSecureTextField(), keyStatus = UI.text("", size: 12, color: .secondaryLabelColor)
+    private let removeKey = NSButton(title: "Remove", target: nil, action: nil)
+    private let routerSpeech = NSButton(checkboxWithTitle: "Recognize speech online with", target: nil, action: nil)
+    private let routerTidy = NSButton(checkboxWithTitle: "Tidy text online with", target: nil, action: nil)
+    private let routerSpeechModel = NSComboBox(), routerTextModel = NSComboBox()
     private static let outputs = [("pasteKeep", "Paste, and keep a copy on the clipboard"), ("paste", "Paste only (restore my clipboard)"), ("clipboard", "Clipboard only")]
 
     // Style
@@ -145,7 +157,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     /// Saves text fields that are still being edited.
     func commit() {
         guard !tabs.isEmpty else { return }
-        languageChanged(); extraChanged()
+        extraChanged(); routerModelsChanged()
     }
 
     @objc private func tabChanged() {
@@ -180,8 +192,10 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         output.addItems(withTitles: Self.outputs.map(\.1))
         output.target = self; output.action = #selector(outputChanged)
         ollama.target = self; ollama.action = #selector(ollamaChanged)
-        language.placeholderString = "en"; language.target = self; language.action = #selector(languageChanged)
-        language.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        language.target = self; language.action = #selector(languageChanged)
+        microphone.target = self; microphone.action = #selector(microphoneChanged)
+        // Plugging in a microphone shows up the next time the list opens.
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadMicrophones), name: NSPopUpButton.willPopUpNotification, object: microphone)
         extra.placeholderString = "e.g. “Use British spelling.”"; extra.target = self; extra.action = #selector(extraChanged)
         extra.widthAnchor.constraint(greaterThanOrEqualToConstant: 330).isActive = true
         mode.addItems(withTitles: ["Hold to talk", "Press to toggle"])
@@ -195,11 +209,30 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let refresh = NSButton(title: "Refresh", target: self, action: #selector(reloadOllama))
         let download = NSButton(title: "Download / load", target: self, action: #selector(downloadSpeech))
         return UI.page([
-            UI.card("Dictate anywhere", "Hold the shortcut and release, or press once to start and again to stop. The text lands in the app you were using.", [UI.row("Shortcut", [NSHostingView(rootView: ShortcutField(shortcut: .dictate))]), UI.row("Mode", [mode])]),
-            UI.card("Models", "Speech is transcribed on this Mac. Cleanup runs on a local Ollama model.", [
+            UI.card("Dictate anywhere", "Hold the shortcut and release, or press once to start and again to stop. The text lands in the app you were using.", [UI.row("Shortcut", [NSHostingView(rootView: ShortcutField(shortcut: .dictate))]), UI.row("Mode", [mode]), UI.row("Microphone", [microphone])]),
+            UI.card("Models", "Speech is transcribed on this Mac, and cleanup runs on a local Ollama model, unless you turn on OpenRouter below.", [
                 UI.row("Speech model", [speech, download]), UI.row("Cleanup model", [ollama, refresh]), UI.row("Language", [language]), status]),
+            routerCard(),
             UI.card("Floating bar", "The capsule that appears while you dictate.", [overlayEnabled, UI.row("Position", [overlayPosition, preview]), overlayBubble, overlayButtons]),
             UI.card("Output", nil, [UI.row("After dictating", [output]), UI.row("Cleanup notes", [extra]), UI.row("Accessibility", [accessibility, NSButton(title: "Open settings", target: self, action: #selector(openAccessibility))])]),
+        ])
+    }
+
+    private func routerCard() -> NSView {
+        key.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        key.target = self; key.action = #selector(saveKey)
+        removeKey.target = self; removeKey.action = #selector(deleteKey)
+        for (box, combo) in [(routerSpeech, routerSpeechModel), (routerTidy, routerTextModel)] {
+            box.target = self; box.action = #selector(routerChanged)
+            combo.completes = true; combo.numberOfVisibleItems = 14; combo.delegate = self
+            combo.target = self; combo.action = #selector(routerModelsChanged)
+            combo.widthAnchor.constraint(equalToConstant: 290).isActive = true
+            box.widthAnchor.constraint(equalToConstant: 215).isActive = true
+        }
+        return UI.card("OpenRouter (online, optional)", "Use your own OpenRouter account for either job or both. What you tick is sent to OpenRouter and to the company that runs the model: your recording for speech, your text for tidying, and your vocabulary with either. OpenRouter charges your account.", [
+            UI.row("API key", [key, NSButton(title: "Save", target: self, action: #selector(saveKey)), removeKey, NSButton(title: "Get a key…", target: self, action: #selector(getKey))]),
+            keyStatus, NSStackView(views: [routerSpeech, routerSpeechModel]), NSStackView(views: [routerTidy, routerTextModel]),
+            UI.text("If speech recognition online fails, the speech model above is used.", size: 11, color: .secondaryLabelColor),
         ])
     }
 
@@ -274,7 +307,9 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         for box in [overlayBubble, overlayButtons, overlayPosition] as [NSControl] { box.isEnabled = prefs.overlayEnabled }
         if let index = Self.speechModels.firstIndex(where: { $0.id == prefs.speechModel }) { speech.selectItem(at: index) }
         if let index = Self.outputs.firstIndex(where: { $0.0 == prefs.output }) { output.selectItem(at: index) }
-        language.stringValue = prefs.language
+        reloadLanguages()
+        reloadMicrophones()
+        reloadRouter()
         accessibility.stringValue = AXIsProcessTrusted() ? "Allowed ✓" : "Not allowed. Mac Hub can’t paste until you turn it on."
         extra.stringValue = prefs.extraInstructions
         reloadOllama()
@@ -304,7 +339,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         cleanupCaption.stringValue = switch level {
         case .none: "None keeps every word."
         case .light: "Light drops English ums, repeats and false starts."
-        case .medium: "Medium also edits for clarity with your Ollama cleanup model."
+        case .medium: "Medium also edits for clarity with your cleanup model."
         }
         let tones = selectedContext.tones
         tone.segmentCount = tones.count
@@ -341,8 +376,113 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         insights.addArrangedSubview(DotGrid(history: history))
     }
 
+    /// The languages the chosen speech model knows. Keeps the chosen language when it can.
+    private func reloadLanguages() {
+        Task {
+            let model = SpeechModel.catalog.first { $0.id == prefs.speechModel }
+            var ids = if prefs.routerSpeech { Self.onlineLanguages } else if model?.engine == .apple { await AppleSpeechProvider.languages() } else { model?.languages ?? ["en"] }
+            let name = { (id: String) in Locale.current.localizedString(forIdentifier: id) ?? id }
+            ids.sort { name($0).localizedCompare(name($1)) == .orderedAscending }
+            if prefs.routerSpeech || (model?.engine == .parakeet && ids.count > 1) { ids.insert("auto", at: 0) }
+            languages = ids
+            language.removeAllItems()
+            // Not addItems(withTitles:), which drops a title it already has.
+            for id in ids { language.menu?.addItem(withTitle: id == "auto" ? "Find it automatically" : name(id), action: nil, keyEquivalent: "") }
+            guard let index = Self.closest(to: prefs.language, in: ids) else { return }
+            language.selectItem(at: index)
+            if prefs.language != ids[index] { prefs.language = ids[index] }
+            await checkLanguage()
+        }
+    }
+
+    /// "en" → "en_US" and "en_GB" → "en": the same language in the form a model lists it.
+    static func closest(to wanted: String, in ids: [String]) -> Int? {
+        let code = SpeechModel.engineLanguage(wanted) ?? "en"
+        let region = Locale.Language(identifier: code).maximalIdentifier.split(separator: "-").last ?? ""
+        return ids.firstIndex(of: wanted) ?? ids.firstIndex(of: "\(code)_\(region)")
+            ?? ids.firstIndex { SpeechModel.engineLanguage($0) == code } ?? ids.firstIndex { SpeechModel.engineLanguage($0) == "en" } ?? ids.indices.first
+    }
+
+    private func checkLanguage() async {
+        let old = status.stringValue.hasSuffix(Self.needsDownload)
+        guard !prefs.routerSpeech, prefs.speechModel == "apple", await !AppleSpeechProvider.isInstalled(prefs.language) else {
+            if old { status.stringValue = "" }
+            return
+        }
+        status.stringValue = "\(language.titleOfSelectedItem ?? prefs.language)\(Self.needsDownload)"
+    }
+    private static let needsDownload = " has to be downloaded first. Click Download / load."
+
+    @objc private func reloadMicrophones() {
+        microphones = [nil] + AudioInputs.available().map(Optional.some)
+        let saved = prefs.microphone
+        if let saved, !microphones.contains(where: { $0?.id == saved.id }) { microphones.append(saved) }
+        let connected = Set(AudioInputs.available().map(\.id))
+        microphone.removeAllItems()
+        for device in microphones {
+            let title = device.map { connected.contains($0.id) ? $0.name : "\($0.name) (not connected, so Automatic is used)" }
+                ?? "Automatic (\(AudioInputs.systemDefault()?.name ?? "no microphone"))"
+            microphone.menu?.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        }
+        microphone.selectItem(at: microphones.firstIndex { $0?.id == saved?.id } ?? 0)
+    }
+
+    private func reloadRouter() {
+        let saved = APIKey.exists
+        key.placeholderString = saved ? "Saved in your keychain" : "Paste your key here"
+        removeKey.isHidden = !saved
+        for box in [routerSpeech, routerTidy] { box.isEnabled = saved || box.state == .on }
+        routerSpeech.state = prefs.routerSpeech ? .on : .off
+        routerTidy.state = prefs.routerTidy ? .on : .off
+        routerSpeechModel.stringValue = prefs.routerSpeechModel
+        routerTextModel.stringValue = prefs.routerTextModel
+        guard saved, routerTextModel.numberOfItems == 0 else { return }
+        Task {   // the public model lists; the key isn't sent
+            if let models = try? await OpenRouter.speechModels() { routerSpeechModel.removeAllItems(); routerSpeechModel.addItems(withObjectValues: models) }
+            if let models = try? await OpenRouter.textModels() { routerTextModel.removeAllItems(); routerTextModel.addItems(withObjectValues: models) }
+        }
+    }
+
     // MARK: Actions
 
+    @objc private func saveKey() {
+        let value = key.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        keyStatus.stringValue = "Checking the key…"
+        Task {
+            var unchecked = ""
+            do { try await OpenRouter(key: value).checkKey() }
+            catch OpenRouterError.badKey { keyStatus.stringValue = "OpenRouter didn’t accept that key, so it wasn’t saved."; return }
+            catch { unchecked = " It couldn’t be checked: \(error.localizedDescription)." }
+            guard APIKey.save(value) else { keyStatus.stringValue = "macOS didn’t let Mac Hub save the key."; return }
+            key.stringValue = ""
+            keyStatus.stringValue = "Key saved in your keychain." + unchecked
+            reloadRouter()
+        }
+    }
+    @objc private func deleteKey() {
+        guard APIKey.save(nil) else { keyStatus.stringValue = "macOS didn’t let Mac Hub remove the key."; return }
+        prefs.routerSpeech = false; prefs.routerTidy = false
+        keyStatus.stringValue = "Key removed. Dictation runs on this Mac again."
+        reloadRouter(); reloadLanguages()
+    }
+    @objc private func getKey() { NSWorkspace.shared.open(URL(string: "https://openrouter.ai/settings/keys")!) }
+    @objc private func routerChanged() {
+        prefs.routerSpeech = routerSpeech.state == .on
+        prefs.routerTidy = routerTidy.state == .on
+        reloadLanguages()
+    }
+    @objc private func routerModelsChanged() {
+        for (combo, path) in [(routerSpeechModel, \Prefs.routerSpeechModel), (routerTextModel, \Prefs.routerTextModel)] {
+            let value = combo.stringValue.trimmingCharacters(in: .whitespaces)
+            if value.isEmpty { combo.stringValue = prefs[keyPath: path] } else { prefs[keyPath: path] = value }
+        }
+    }
+    func comboBoxSelectionDidChange(_ notification: Notification) {
+        // The text still holds the old choice at this point.
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.routerModelsChanged() } }
+    }
+    @objc private func microphoneChanged() { prefs.microphone = microphones[microphone.indexOfSelectedItem] }
     @objc private func reloadOllama() {
         Task {
             if !(await OllamaControl.isUp()) {
@@ -368,8 +508,9 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
     @objc private func speechChanged() {
         prefs.speechModel = Self.speechModels[speech.indexOfSelectedItem].id
-        status.stringValue = "Loading speech model…"
+        status.stringValue = ""
         onSpeechModel?()
+        reloadLanguages()
     }
     @objc private func downloadSpeech() {
         let model = Self.speechModels[speech.indexOfSelectedItem]
@@ -377,8 +518,11 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         status.stringValue = "Downloading \(model.name) (\(model.sizeLabel))…"
         Task {
             let provider = model.makeProvider()
-            provider.onProgress = { [weak self] value in self?.status.stringValue = "Downloading \(model.name): \(Int(value * 100))%" }
+            provider.onProgress = { value in self.status.stringValue = "Downloading \(model.name): \(Int(value * 100))%" }
             do {
+                if model.engine == .apple {
+                    try await AppleSpeechProvider.install(prefs.language) { self.status.stringValue = "Downloading \(self.language.titleOfSelectedItem ?? ""): \(Int($0 * 100))%" }
+                }
                 try await provider.prepare(model: model, download: true)
                 status.stringValue = "\(model.name) is installed."
                 onSpeechModel?()
@@ -405,8 +549,8 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
     @objc private func outputChanged() { prefs.output = Self.outputs[output.indexOfSelectedItem].0 }
     @objc private func languageChanged() {
-        let value = language.stringValue.trimmingCharacters(in: .whitespaces)
-        prefs.language = value.isEmpty ? "en" : value
+        prefs.language = languages[language.indexOfSelectedItem]
+        Task { await checkLanguage() }
     }
     @objc private func extraChanged() { prefs.extraInstructions = extra.stringValue }
     @objc private func cleanupChanged() { prefs.cleanup = CleanupLevel.allCases[cleanup.selectedSegment].rawValue; refreshStyle() }
