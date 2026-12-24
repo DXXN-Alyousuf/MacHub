@@ -42,7 +42,7 @@ Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the f
 
 ### Updates
 
-Mac Hub looks for a new version once a day and shows a dot on its menu-bar icon. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click. Coming from 2.0 or older, install the new version by hand once, as above.
+Mac Hub looks for a new version once a day and shows a dot on its menu-bar icon. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click, and Mac Hub asks you to finish a running dictation, conversion or timer first. Coming from 2.0 or older, install the new version by hand once, as above.
 
 If you would rather not run an app that is not notarized, [build it from source](#build-from-source).
 
@@ -122,7 +122,7 @@ swift test     # all tests
 
 The first build downloads [FluidAudio](https://github.com/FluidInference/FluidAudio), the only dependency. The app is signed ad hoc, so no Apple developer account is needed.
 
-Updates carry a second signature (Ed25519). `Resources/sign-update.swift` makes it, with a secret key that is not in this repository. If you publish your own version, make your own key and change `key` and the download address in `Sources/MacHub/Updater.swift`.
+Updates carry a second signature (Ed25519). `Resources/sign-update.swift` makes it, with a secret key that is not in this repository. If you publish your own version, make your own key and change `key` and the addresses in `Updater.swift` and `UpdateCheck.swift`.
 
 | Folder | Contents |
 |---|---|

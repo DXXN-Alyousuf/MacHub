@@ -76,8 +76,7 @@ import Observation
         if manual { status = "Checking…" }
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/DXXN-Alyousuf/MacHub/releases?per_page=20")!, timeoutInterval: 10)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("MacHub", forHTTPHeaderField: "User-Agent")
-        let session = URLSession(configuration: .ephemeral)
+        let session = URLSession(configuration: Updater.connection)
         defer { session.finishTasksAndInvalidate() }
         do {
             let (data, response) = try await session.data(for: req)
@@ -112,12 +111,12 @@ import Observation
             let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             let new = try await Updater.fetch(version, into: folder)
-            if let work = Self.unfinished { say("Version \(version) is ready. \(work)", ok: true) }      // started during the download
-            while Self.unfinished != nil { try await Task.sleep(for: .seconds(1)) }
+            if let work = Self.unfinished { return say("\(work). Then update", ok: false) }      // started during the download
             _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
             UserDefaults.standard.set(version, forKey: "updateInstalled")
-            status = "Restarting…"
-            try Updater.restart(app)
+            status = "Version \(version) is installed. Quit Mac Hub and open it again"      // only seen if the restart fails
+            try? FileManager.default.removeItem(at: folder)      // quitting skips the defer
+            try? Updater.restart(app)
         } catch { say("Not updated: \(error.localizedDescription)", ok: false) }
     }
 
@@ -126,7 +125,7 @@ import Observation
         if StatusMenu.shared.isDictating { return "Finish the dictation" }
         if ScrollShot.shared.capturing { return "Finish the capture" }
         if AutoClicker.shared.isRunning { return "Stop the auto clicker" }
-        if ActionRunner.jobs > 0 { return "Wait for the files" }
+        if ActionRunner.jobs > 0 { return "Wait until the running job is done" }
         if Tools.hasTimer { return "Wait for the timer or cancel it" }
         return Tools.awakeOn ? "Turn off Keep Awake" : nil
     }

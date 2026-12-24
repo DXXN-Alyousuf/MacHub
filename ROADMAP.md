@@ -11,7 +11,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 
 ## 2.1
 
-- [x] **Updates that install themselves.** One click in the menu or in Settings downloads the new version, checks that it really comes from Mac Hub, replaces the app and opens it again. Your settings and permissions stay. A running dictation, conversion or timer is never cut off.
+- [x] **Updates that install themselves.** One click in the menu or in Settings downloads the new version, checks that it really comes from Mac Hub, replaces the app and opens it again. Your settings and permissions stay. A running dictation, conversion or timer comes first.
 
 ## 2.0
 

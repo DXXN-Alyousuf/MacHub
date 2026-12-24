@@ -517,6 +517,8 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         prefs.speechModel = model.id
         status.stringValue = "Downloading \(model.name) (\(model.sizeLabel))…"
         Task {
+            ActionRunner.jobs += 1
+            defer { ActionRunner.jobs -= 1 }
             let name = model.engine == .apple ? language.titleOfSelectedItem ?? model.name : model.name
             do {
                 try await model.install(language: prefs.language) { self.status.stringValue = "Downloading \(name): \(Int($0 * 100))%" }

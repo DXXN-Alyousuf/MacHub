@@ -51,7 +51,8 @@ final class Welcome: NSObject, NSWindowDelegate {
         status = isDownloaded ? "Loading \(model.name)…" : "Downloading \(model.name)…"
         let prefs = Prefs.shared
         Task {
-            defer { progress = nil }
+            ActionRunner.jobs += 1
+            defer { progress = nil; ActionRunner.jobs -= 1 }
             if !prefs.hasChosenLanguage {
                 let known = model.engine == .apple ? await AppleSpeechProvider.languages() : model.languages ?? ["en"]
                 if let i = SettingsWindow.closest(to: Locale.current.identifier, in: known) { prefs.language = known[i] }

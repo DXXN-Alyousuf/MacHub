@@ -37,21 +37,28 @@ enum Updater {
         return key.isValidSignature(signature, for: image)
     }
 
+    /// Tells GitHub nothing about this Mac: the standard headers hold its system version and languages.
+    static var connection: URLSessionConfiguration {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.httpAdditionalHeaders = ["User-Agent": "MacHub", "Accept-Language": "en"]
+        settings.timeoutIntervalForResource = 900
+        return settings
+    }
+
     /// Downloads `version` into `folder` and returns the checked new app, ready to be swapped in.
     static func fetch(_ version: String, into folder: URL) async throws -> URL {
         guard let address = address(of: version) else { throw Problem("Version “\(version)” has no download") }
-        let settings = URLSessionConfiguration.ephemeral
-        settings.timeoutIntervalForResource = 900
-        let session = URLSession(configuration: settings)
+        let session = URLSession(configuration: connection)
         defer { session.finishTasksAndInvalidate() }
-        func get(_ url: URL) async throws -> URL {
-            let (file, response) = try await session.download(from: url)
+        // ponytail: in memory, because the image is 10 MB. Download to a file if it grows past 100.
+        func get(_ url: URL) async throws -> Data {
+            let (data, response) = try await session.data(from: url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem("GitHub doesn't have \(url.lastPathComponent)") }
-            return file
+            return data
         }
-        let signature = try String(contentsOf: await get(address.appendingPathExtension("sig")), encoding: .utf8)
+        let signature = String(decoding: try await get(address.appendingPathExtension("sig")), as: UTF8.self)
         let image = folder.appendingPathComponent("update.dmg")
-        try FileManager.default.moveItem(at: await get(address), to: image)
+        try await get(address).write(to: image)
         return try unpack(image, signature: signature, key: key, version: version, bundleID: Bundle.main.bundleIdentifier ?? "", into: folder)
     }
 
@@ -60,8 +67,8 @@ enum Updater {
     static func unpack(_ image: URL, signature: String, key: String, version: String, bundleID: String, into folder: URL) throws -> URL {
         guard isGenuine(try Data(contentsOf: image), signature: signature, key: key) else { throw Problem("The download was not signed by Mac Hub") }
         let disk = folder.appendingPathComponent("disk"), app = folder.appendingPathComponent("Mac Hub.app")
-        try run("/usr/bin/hdiutil", "attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", disk.path, image.path)
         defer { try? run("/usr/bin/hdiutil", "detach", "-force", disk.path) }
+        try run("/usr/bin/hdiutil", "attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", disk.path, image.path)
         try FileManager.default.copyItem(at: disk.appendingPathComponent("Mac Hub.app"), to: app)
         let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
         guard info?["CFBundleIdentifier"] as? String == bundleID, info?["CFBundleShortVersionString"] as? String == version else {
@@ -69,7 +76,7 @@ enum Updater {
         }
         let system = ProcessInfo.processInfo.operatingSystemVersion
         if let needed = info?["LSMinimumSystemVersion"] as? String,
-           needed.compare("\(system.majorVersion).\(system.minorVersion)", options: .numeric) == .orderedDescending {
+           needed.compare("\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)", options: .numeric) == .orderedDescending {
             throw Problem("Mac Hub \(version) needs macOS \(needed)")
         }
         var code: SecStaticCode?

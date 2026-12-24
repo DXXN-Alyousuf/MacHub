@@ -23,6 +23,7 @@ enum ActionRunner {
         case "shell":
             guard let command = wedge.params?["command"], !command.isEmpty else { Toast.show("Shell needs a “command”", ok: false); return }
             // Files arrive as "$@" (and $1, $2…); the command runs in zsh.
+            jobs += 1
             Task.detached {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -41,7 +42,7 @@ enum ActionRunner {
                 } catch { out = error.localizedDescription }
                 let succeeded = ok
                 let line = out.split(separator: "\n").first.map(String.init) ?? (succeeded ? "Done" : "Command failed")
-                await MainActor.run { Toast.show(line, ok: succeeded) }
+                await MainActor.run { jobs -= 1; Toast.show(line, ok: succeeded) }
             }
         case "url":
             guard var raw = wedge.params?["url"], !raw.isEmpty else { Toast.show("Link needs a “url”", ok: false); return }
@@ -69,14 +70,14 @@ enum ActionRunner {
          part.map { "\(Int(min(max($0, 0), 1) * 100))%" }].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// How many of these run now.
-    @MainActor private(set) static var jobs = 0
+    /// Work that a restart would cut off: conversions, shell commands and model downloads. Changed on the main thread only.
+    static var jobs = 0
 
     /// Runs `work` on each file off the main thread, then shows one summary toast. Work that takes over a second shows how far it is.
     private static func background(_ urls: [URL], work: @escaping (URL) throws -> Int,
                                    done: @escaping (Int, [String]) -> String) {
+        jobs += 1
         Task.detached(priority: .userInitiated) {
-            await MainActor.run { jobs += 1 }
             var made = 0
             var errors: [String] = []
             let state = OSAllocatedUnfairLock(initialState: "")
