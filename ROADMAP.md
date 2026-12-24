@@ -23,21 +23,21 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] Cancelling a dictation and starting again at once works
 - [x] Tests that save files and read them back
 
-## Planned features
+## New in 2.0 (beta)
 
-- [ ] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
-- [ ] **Update alert.** Tell people when a new version is out, with a link to it.
-- [ ] **OpenRouter for dictation.** Use your own OpenRouter API key in dictation. You choose what it does: tidy the text, recognise the speech, or both. The key is kept in the macOS Keychain.
-- [ ] **Onboarding screen.** A first-launch guide to what the app does, the permissions it needs and the speech model.
-- [ ] **New wheel look.** Restyle the wheel after [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel) (MIT):
+- [x] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
+- [x] **Update alert.** Tell people when a new version is out, with a link to it.
+- [x] **OpenRouter for dictation.** Use your own OpenRouter API key in dictation. You choose what it does: tidy the text, recognise the speech, or both. The key is kept in the macOS Keychain.
+- [x] **Onboarding screen.** A first-launch guide to what the app does, the permissions it needs and the speech model.
+- [x] **New wheel look.** Restyle the wheel after [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel) (MIT):
   - separate dark-glass rounded tiles instead of circles on a ring
   - icons only; a label pops up beside the tile you point at
   - the chosen tile fills with the accent colour and grows slightly
   - an open centre, and a small label with dots to show which wheel is open
   - short spring animations, switched off with Reduce Motion
-- [ ] **Copy text from the screen.** Select an area and get its text on the clipboard.
-- [ ] **Microphone picker.** Choose the microphone for dictation in Settings.
-- [ ] **Image tools on the wheel.** Resize, compress and remove location data.
-- [ ] **More dictation languages.** Offer Apple's on-device speech engine beside Parakeet.
-- [ ] **Conversion progress.** Long conversions show how far they are, and video to GIF says when it keeps only the first 10 seconds.
-- [ ] **Auto clicker.** A tool on the Tools wheel: choose the speed and the number of clicks. Esc or moving the mouse stops it, and it uses nothing while it is off.
+- [x] **Copy text from the screen.** Select an area and get its text on the clipboard.
+- [x] **Microphone picker.** Choose the microphone for dictation in Settings.
+- [x] **Image tools on the wheel.** Resize, compress and remove location data.
+- [x] **More dictation languages.** Offer Apple's on-device speech engine beside Parakeet.
+- [x] **Conversion progress.** Long conversions show how far they are, and video to GIF says when it keeps only the first 10 seconds.
+- [x] **Auto clicker.** A tool on the Tools wheel: choose the speed and the number of clicks. Esc or moving the mouse stops it, and it uses nothing while it is off.

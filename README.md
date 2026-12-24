@@ -6,7 +6,7 @@
 
 <p align="center">
   One small menu-bar app for file actions, dictation, scrolling screenshots and a cleaner clipboard.<br>
-  Version 1.4.2 · macOS 14 or later · Apple silicon · Apache-2.0
+  Version 2.0 beta 1 · macOS 14 or later · Apple silicon · Apache-2.0
 </p>
 
 <p align="center">
@@ -14,48 +14,49 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/wheel-actions.png" width="300" alt="The Actions wheel for a dragged file">
-  <img src="docs/images/wheel-tools.png" width="300" alt="The Tools wheel, which needs no file">
+  <img src="docs/images/wheel-2-actions.png" width="300" alt="The Actions wheel for a dragged file">
+  <img src="docs/images/wheel-2-tools.png" width="300" alt="The Tools wheel, which needs no file">
 </p>
 
 ## What it does
 
-- **Wheels.** Drag files in Finder and hold ⌘: a wheel of actions opens at the pointer. Drop the files on an action to convert, compress, AirDrop, move, remove an image background and more.
-- **Tools wheels.** With nothing selected, the same wheel holds a timer, colour picker, calculator, keep awake, camera mirror, screenshot, emoji, your apps and system actions.
-- **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives, using what macOS already has. Results are saved beside the original and never overwrite it.
+- **Wheels.** Drag files in Finder and hold ⌘: a wheel of actions opens at the pointer. Drop the files on an action to convert, compress, AirDrop, move and more. Pictures get their own wheel: resize, make smaller, remove the location or remove the background.
+- **Tools wheels.** With nothing selected, the same wheel holds a timer, auto clicker, colour picker, calculator, keep awake, camera mirror, screenshot, emoji, your apps and system actions.
+- **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives, using what macOS already has. Results are saved beside the original and never overwrite it, and long conversions show how far they are.
 - **Shelf.** Hold a dragged file at the screen edge and a shelf slides in. Collect files there, then drag them out together.
-- **Dictation.** Hold a shortcut, speak, let go: the text is pasted into the app you are using. Speech recognition runs on your Mac.
+- **Dictation.** Hold a shortcut, speak, let go: the text is pasted into the app you are using. Speech recognition runs on your Mac, in over 50 languages, and you can choose the microphone. If something goes wrong, your recording is kept so you can try again.
 - **Scrolling capture.** Select an area; Mac Hub scrolls it and joins the frames into one long image.
+- **Text from the screen.** Select an area to copy the text in it, even from a picture or a video.
 - **QR reader.** Select a QR code on screen to copy its text. Web links also open.
 - **Clean links.** Tracking parameters are removed from links you copy.
 - **Clean paste.** Text copied from a terminal loses its stray codes, borders and broken line wraps.
 
 ## Install
 
-1. Download `MacHub-1.4.2.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-2.0.0-beta.1.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
-Mac Hub has no Dock icon. Look for it in the menu bar.
+Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the first time; Settings → General shows it again.
 
 If you would rather not run an app that is not notarized, [build it from source](#build-from-source).
 
 ### Permissions
 
-macOS asks for Accessibility at first launch and for the others when a feature first needs them. Settings → Permissions shows which ones are allowed and which are missing.
+macOS asks for a permission when a feature first needs it. The welcome guide and Settings → Permissions show which ones are allowed and which are missing.
 
 | Permission | Needed for |
 |---|---|
-| Accessibility | Pasting dictated or cleaned text, scrolling captures |
-| Screen Recording | Scrolling captures and QR codes |
+| Accessibility | Pasting dictated or cleaned text, scrolling captures, the auto clicker |
+| Screen Recording | Scrolling captures, QR codes, text from the screen |
 | Microphone | Dictation |
 | Automation (Finder) | Opening the wheel for the files selected in Finder, emptying the Trash, ejecting disks |
 | Camera | The Mirror tool only |
 
 ### Dictation setup
 
-Open **Settings → Dictation** and download a speech model. They range from about 330 MB to 730 MB.
+Open **Settings → Dictation** and download a speech model. The Parakeet models range from about 330 MB to 730 MB and know up to 25 languages. Apple's own engine knows more than 50, including Arabic, and macOS downloads a language when you choose it. (On macOS 14 and 15 it offers fewer languages and asks for the Speech Recognition permission.)
 
 Dictation can also tidy grammar and punctuation with a local AI model. This is optional and needs [Ollama](https://ollama.com):
 
@@ -65,6 +66,10 @@ ollama pull llama3.2:3b
 
 Without Ollama, dictation still works with a lighter clean-up.
 
+#### OpenRouter (optional)
+
+With your own [OpenRouter](https://openrouter.ai) API key, an online model can recognise the speech, tidy the text, or both. Both are off until you turn them on in Settings → Dictation. If online recognition fails, the speech model on your Mac is used instead. The key is kept in the macOS Keychain; after an update, macOS may ask once whether the new version may read it.
+
 ## Shortcuts
 
 | Shortcut | Action |
@@ -73,12 +78,13 @@ Without Ollama, dictation still works with a lighter clean-up.
 | ⌃⌥Space | Open the wheel for the Finder selection, or the Tools wheels if nothing is selected |
 | ⌥Space (hold) | Dictate |
 | ⌃⌥S | Scrolling capture (Return stops it) |
+| ⌃⌥T | Copy text from the screen |
 | ⌃⌥Q | Read a QR code |
 | ⌃⌥U | Clean links on the clipboard |
 | ⌃⌘P | Paste cleaned text |
 | ⌃⌥⌘P | Paste as one line |
 
-In an open wheel, ⌘1, ⌘2 and so on switch wheels, ⌥1–9 runs an action and Esc closes it.
+In an open wheel, a click in the middle, Tab or ⌘1, ⌘2 and so on switch wheels, ⌥1–9 runs an action and Esc closes it.
 
 Every keyboard shortcut can be changed or removed: click it in Settings to record another, or ✕ to remove it.
 
@@ -92,8 +98,11 @@ Wheels are stored in `~/Library/Application Support/Spoke/wheels.json`, which yo
 
 ## Privacy
 
-- No account, no analytics and no API keys.
-- Audio, text and files stay on your Mac. Mac Hub goes online only to download a speech model you choose. The optional AI clean-up talks to Ollama on your own Mac.
+- No account and no analytics.
+- Audio, text and files stay on your Mac, unless you turn on OpenRouter. The optional AI clean-up talks to Ollama on your own Mac.
+- Mac Hub goes online only to download a speech model or language you choose, and once a day to ask GitHub whether a new version is out. That sends nothing about you or your Mac, and you can turn it off in Settings → General.
+- If you turn on OpenRouter, your recording (for speech) or your text (for tidying) goes to OpenRouter and to the company that runs the model you choose, together with your vocabulary list. Nothing is sent while both boxes are off.
+- A recording that could not be recognised is kept in `~/Library/Application Support/Quill` until you retry it, for a week at most. All other recordings are deleted at once.
 - Dictation history and vocabulary are kept in `~/Library/Application Support/Quill/data.json`.
 - Actions such as AirDrop, Mail, links and shell commands do whatever you set them to do.
 

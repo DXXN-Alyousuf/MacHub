@@ -129,7 +129,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     // OpenRouter
     private let key = NSSecureTextField(), keyStatus = UI.text("", size: 12, color: .secondaryLabelColor)
     private let removeKey = NSButton(title: "Remove", target: nil, action: nil)
-    private let routerSpeech = NSButton(checkboxWithTitle: "Recognize speech online with", target: nil, action: nil)
+    private let routerSpeech = NSButton(checkboxWithTitle: "Recognise speech online with", target: nil, action: nil)
     private let routerTidy = NSButton(checkboxWithTitle: "Tidy text online with", target: nil, action: nil)
     private let routerSpeechModel = NSComboBox(), routerTextModel = NSComboBox()
     private static let outputs = [("pasteKeep", "Paste, and keep a copy on the clipboard"), ("paste", "Paste only (restore my clipboard)"), ("clipboard", "Clipboard only")]
