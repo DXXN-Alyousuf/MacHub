@@ -137,7 +137,7 @@ final class WheelController {
         state.fileCount = urls.count
         state.dragging = mode == .drag
         apply(wheels[0])
-        DispatchQueue.main.async { [state] in state.open = true }      // after the first frame, so the tiles spring out
+        DispatchQueue.main.async { [state] in state.open = true }      // after the first frame, so the pie springs out
         registerKeys()
     }
 

@@ -29,11 +29,11 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] **Update alert.** Tell people when a new version is out, with a link to it.
 - [x] **OpenRouter for dictation.** Use your own OpenRouter API key in dictation. You choose what it does: tidy the text, recognise the speech, or both. The key is kept in the macOS Keychain.
 - [x] **Onboarding screen.** A first-launch guide to what the app does, the permissions it needs and the speech model.
-- [x] **New wheel look.** Restyle the wheel after [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel) (MIT):
-  - separate dark-glass rounded tiles instead of circles on a ring
-  - icons only; a label pops up beside the tile you point at
-  - the chosen tile fills with the accent colour and grows slightly
-  - an open centre, and a small label with dots to show which wheel is open
+- [x] **New wheel look.** A dark-glass pie. The glass look comes from [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel) (MIT):
+  - slices around a small round middle, instead of circles on a ring
+  - icons only; the middle shows the name of the slice you point at
+  - the chosen slice fills with the accent colour and slides out
+  - dots in the middle show which wheel is open
   - short spring animations, switched off with Reduce Motion
 - [x] **Copy text from the screen.** Select an area and get its text on the clipboard.
 - [x] **Microphone picker.** Choose the microphone for dictation in Settings.

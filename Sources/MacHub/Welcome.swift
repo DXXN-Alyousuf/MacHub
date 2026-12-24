@@ -186,7 +186,7 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             heading("You’re ready", "Mac Hub has no Dock icon. Look for it at the top right, in the menu bar.")
             VStack(alignment: .leading, spacing: 18) {
-                row("circle.hexagongrid.fill", "Try the wheel", "\(press(.finder)). Point at a tile to see its name, then click it. Click the middle for the next wheel, or press Esc to close.")
+                row("circle.hexagongrid.fill", "Try the wheel", "\(press(.finder)). Point at a slice to see its name, then click it. Click the middle for the next wheel, or press Esc to close.")
                 row("mic.fill", "Try dictation", "Click in any text field. \(QuillController.hint()).")
                 row("gearshape.fill", "Make it yours", "Settings changes every wheel, shortcut and menu line.")
                 if guide.progress != nil { row("arrow.down.circle", "Still downloading", "The speech model keeps downloading after you close this window.") }
