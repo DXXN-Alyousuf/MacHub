@@ -248,3 +248,15 @@ private func jsonBody(_ data: Data) -> [String: Any] {
         #expect(values[5] == 0)
     }
 }
+
+@Test func tidyingWorksForLanguagesWithoutSpacesOrWithOtherQuestionMarks() async throws {
+    let arabic = "هل يمكنك إرسال التقرير غدا صباحا؟"
+    let arabicEdited = "هل يمكنك إرسال التقرير غداً صباحاً؟"
+    #expect(try await TranscriptPolisher.polish(arabic.replacingOccurrences(of: "؟", with: "?"), system: "") { _, _, _ in arabicEdited } == arabicEdited)
+    let japanese = "えーと明日の会議は午後三時から始まりますので資料を準備してください"
+    let japaneseEdited = "明日の会議は午後3時から始まりますので、資料を準備してください。"
+    #expect(TranscriptPolisher.words(japanese).count >= TranscriptPolisher.minimumWords)
+    #expect(try await TranscriptPolisher.polish(japanese, system: "") { _, _, _ in japaneseEdited } == japaneseEdited)
+    #expect(try await TranscriptPolisher.polish(japanese, system: "") { _, _, _ in "はい" } == nil)      // an answer, not an edit
+    #expect(TranscriptPolisher.words("Please send it to internationalization@example.com") == ["Please", "send", "it", "to", "internationalization@example.com"])
+}

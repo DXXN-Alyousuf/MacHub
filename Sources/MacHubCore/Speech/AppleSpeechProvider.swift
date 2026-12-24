@@ -63,8 +63,13 @@ public final class AppleSpeechProvider: SpeechProvider {
         let file = try AVAudioFile(forReading: url)
         return try await withTaskCancellationHandler {
             async let text = transcriber.results.reduce(into: "") { $0 += String($1.text.characters) }
-            if let end = try await analyzer.analyzeSequence(from: file) { try await analyzer.finalizeAndFinish(through: end) }
-            else { await analyzer.cancelAndFinishNow() }
+            do {
+                if let end = try await analyzer.analyzeSequence(from: file) { try await analyzer.finalizeAndFinish(through: end) }
+                else { await analyzer.cancelAndFinishNow() }
+            } catch {
+                await analyzer.cancelAndFinishNow()      // or `text` would wait for more words
+                throw error
+            }
             try Task.checkCancellation()
             return try await text
         } onCancel: { Task { await analyzer.cancelAndFinishNow() } }

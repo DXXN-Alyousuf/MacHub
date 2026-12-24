@@ -96,11 +96,12 @@ final class QuillController: NSObject {
                 provider = model.makeProvider()
                 try await provider.prepare(model: model, download: false)
             }
-            guard id == prefs.speechModel else { return }      // another model was chosen meanwhile
+            guard id == prefs.speechModel else { return await prepare() }      // another model was chosen meanwhile
             self.provider = provider
         } catch { return fail(error.localizedDescription) }
         loadError = nil
         show("")
+        scheduleIdleUnload()      // it may have been loaded from Settings, with no dictation to follow
     }
 
     private func fail(_ message: String) {
@@ -108,6 +109,7 @@ final class QuillController: NSObject {
         show("⚠️")
         Overlay.shared.show(text: message.count > 150 ? String(message.prefix(147)) + "…" : message, hideAfter: message.count > 60 ? 7 : 4)
         FileHandle.standardError.write(Data("Mac Hub: \(message)\n".utf8))
+        scheduleIdleUnload()
     }
 
     // MARK: Hotkey (hold to talk)
@@ -273,7 +275,7 @@ final class QuillController: NSObject {
     }
 
     private func router() async throws -> OpenRouter {
-        guard let key = await APIKey.value() else { 
+        guard let key = await APIKey.value() else {
             throw DictationError(APIKey.exists ? "macOS didn’t let Mac Hub read your OpenRouter key. Choose Always Allow next time, or save the key again in Settings"
                                  : "There’s no OpenRouter key. Add it in Settings → Dictation")
         }
@@ -340,7 +342,7 @@ final class QuillController: NSObject {
                 let polished = try await TranscriptPolisher.polish(spoken, system: polishPrompt(), chat: try await chat())
                 guard token == generation else { return }
                 if let polished { spoken = polished.trimmingCharacters(in: .whitespacesAndNewlines) }
-                else if spoken.split(whereSeparator: \.isWhitespace).count >= 4 { note = note ?? "The cleanup model changed too much, so it’s the light cleanup only" }
+                else if TranscriptPolisher.words(spoken).count >= TranscriptPolisher.minimumWords { note = note ?? "The cleanup model changed too much, so it’s the light cleanup only" }
             } catch {
                 guard token == generation else { return }
                 note = note ?? "\(Self.sentence(error)). Light cleanup only"

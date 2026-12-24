@@ -81,10 +81,22 @@ public enum TranscriptPolisher {
         ([instructions] + sources(vocabulary: vocabulary, context: context, instructions: extra)).joined(separator: "\n\n")
     }
 
+    /// Shorter dictations are left as they are.
+    public static let minimumWords = 4
+
+    /// Split at spaces, or by the system's word finder for languages that don't use them, such as Japanese and Thai.
+    public static func words(_ text: String) -> [String] {
+        let spaced = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard text.count > spaced.count * 12 else { return spaced }
+        var found: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: .byWords) { word, _, _, _ in word.map { found.append($0) } }
+        return found.count > spaced.count ? found : spaced
+    }
+
     /// Edits a dictation with `chat`. nil means the reply wasn't usable, so keep the light cleanup.
     public static func polish(_ text: String, system: String, chat: Chat) async throws -> String? {
-        let words = text.split(whereSeparator: \.isWhitespace).count
-        guard words >= 4 else { return nil }
+        let words = words(text).count
+        guard words >= minimumWords else { return nil }
         // A cold model can outlast the first timeout, so try up to three times; other failures give up at once.
         for attempt in 1...3 {
             do {
@@ -155,18 +167,20 @@ public enum TranscriptPolisher {
            "\"“".contains(first), "\"”".contains(last), !text.hasPrefix(String(first)) {
             edited = edited.dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let words = edited.replacing(#/(?m)^[ \t]*(?:\d+[.)]|[-*•])[ \t]+/#, with: "")
-        let before = text.split(whereSeparator: \.isWhitespace).count
-        let after = words.split(whereSeparator: \.isWhitespace).count
+        let plain = edited.replacing(#/(?m)^[ \t]*(?:\d+[.)]|[-*•])[ \t]+/#, with: "")
+        let before = words(text).count, after = words(plain).count
         guard after >= max(1, before * 2 / 5), after <= before + max(2, before / 5) else { return nil }
-        guard !text.contains("?") || edited.contains("?") else { return nil }
+        let asks = { (text: String) in text.contains { "?？؟".contains($0) } }
+        guard !asks(text) || asks(edited) else { return nil }
         let said = Set(tokenize(text).map { $0.lowercased() })
-        let meaningful = tokenize(words).map { $0.lowercased() }.filter { $0.count > 3 || $0.contains(where: \.isNumber) }
-        guard meaningful.filter({ !said.contains($0) }).count * 4 <= meaningful.count else { return nil }
+        let meaningful = tokenize(plain).map { $0.lowercased() }.filter { $0.count > 3 || $0.contains(where: \.isNumber) }
+        // Words are short in languages without spaces, so few would count as meaningful; there, compare with all of them.
+        let basis = before == text.split(whereSeparator: \.isWhitespace).count ? meaningful.count : after
+        guard meaningful.filter({ !said.contains($0) }).count * 4 <= basis else { return nil }
         return edited
     }
 
     static func tokenize(_ text: String) -> [String] {
-        text.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        words(text).flatMap { $0.split { !$0.isLetter && !$0.isNumber } }.map(String.init)
     }
 }
