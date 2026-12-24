@@ -91,6 +91,16 @@ func alias(to path: String) -> Data? {
     return Data(bytes: handle.pointee, count: unsafeBitCast(c, to: HandleSize.self)(handle))
 }
 
+/// The newer kind of link. macOS notes the ID of the disk the image was made on in it. The DMG is public, so that ID is blanked.
+func bookmark(to file: URL) throws -> Data {
+    let own = try file.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString ?? "-", link = try file.bookmarkData(options: .withoutImplicitSecurityScope)
+    let clean = String(data: link, encoding: .isoLatin1)!.replacingOccurrences(of: "(?!\(own))[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}", with: "00000000-0000-0000-0000-000000000000", options: .regularExpression)
+    let data = clean.data(using: .isoLatin1)!
+    var stale = false
+    guard try URL(resolvingBookmarkData: data, options: .withoutUI, bookmarkDataIsStale: &stale).path == file.path else { throw CocoaError(.fileNoSuchFile) }
+    return data
+}
+
 func layout(background: URL) throws -> Data {
     guard let old = alias(to: background.path) else { throw CocoaError(.featureUnsupported) }
     func plist(_ d: [String: Any]) throws -> Data { try PropertyListSerialization.data(fromPropertyList: d, format: .binary, options: 0) }
@@ -104,7 +114,7 @@ func layout(background: URL) throws -> Data {
     // Finder expects these in order: by file name, then by code.
     let records: [(String, String, Data)] = [
         (".", "bwsp", blob(window)), (".", "icvl", Data("typeicnv".utf8)), (".", "icvp", blob(icons)),
-        (".", "pBBk", blob(try background.bookmarkData())), (".", "vSrn", Data("long".utf8) + [0, 0, 0, 1]),
+        (".", "pBBk", blob(try bookmark(to: background))), (".", "vSrn", Data("long".utf8) + [0, 0, 0, 1]),
         ("Applications", "Iloc", place(folder)), ("Mac Hub.app", "Iloc", place(app)),
     ]
     var leaf = Data(); leaf.u32(0); leaf.u32(records.count)

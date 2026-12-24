@@ -265,15 +265,17 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         table.rowHeight = 24
     }
 
-    private func scroll(_ table: NSTableView, height: CGFloat) -> NSScrollView {
-        let scroll = NSScrollView()
+    private func scroll(_ table: NSTableView, height: CGFloat) -> NSView {
+        let frame = Surface(fill: .controlBackgroundColor, line: Look.edge, radius: 8), scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
-        Surface(fill: .quaternarySystemFill, line: Look.edge, radius: 8).fillBack(of: scroll)
-        scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
-        scroll.widthAnchor.constraint(equalToConstant: 540).isActive = true
-        return scroll
+        scroll.autoresizingMask = [.width, .height]
+        frame.addSubview(scroll)
+        frame.layer?.masksToBounds = true      // rounds the header's corners too
+        frame.heightAnchor.constraint(equalToConstant: height).isActive = true
+        frame.widthAnchor.constraint(equalToConstant: 540).isActive = true
+        return frame
     }
 
     // MARK: Reload
@@ -607,7 +609,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
 }
 
-/// Weeks of dictation as dots, darker for busier days.
+/// Weeks of dictation as dots, stronger for busier days: darker in light mode, brighter in dark mode.
 private final class DotGrid: NSView {
     private let counts: [Date: Int]
 
@@ -631,8 +633,8 @@ private final class DotGrid: NSView {
                 let offset = (columns - 1 - column) * 7 + (rows - 1 - row)
                 guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
                 let share = Double(counts[day] ?? 0) / Double(peak)
-                let shade: CGFloat = share == 0 ? 0.88 : share < 0.34 ? 0.65 : share < 0.67 ? 0.4 : 0.08
-                NSColor(calibratedWhite: shade, alpha: 1).setFill()
+                let strength: CGFloat = share == 0 ? 0.1 : share < 0.34 ? 0.35 : share < 0.67 ? 0.6 : 1
+                NSColor.textColor.withAlphaComponent(strength).setFill()
                 NSBezierPath(ovalIn: NSRect(x: CGFloat(column) * 18 + 2, y: CGFloat(rows - 1 - row) * 13 + 2, width: 9, height: 9)).fill()
             }
         }
