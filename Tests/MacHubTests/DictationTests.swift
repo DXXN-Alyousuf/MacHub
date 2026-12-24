@@ -2,27 +2,43 @@ import Foundation
 import Testing
 @testable import MacHub
 
-@MainActor @Test func aFailedRecordingIsKeptForAWeek() throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let kept = folder.appending(path: "Quill/kept.caf"), files = FileManager.default
-    for text in ["first", "second"] {
-        let new = folder.appending(path: "new.caf")
-        try Data(text.utf8).write(to: new)
-        QuillController.keep(new, as: kept)
-        #expect(!files.fileExists(atPath: new.path))
-        #expect(try String(contentsOf: kept, encoding: .utf8) == text)
-    }
-    QuillController.keep(kept, as: kept)   // a retry that failed again
-    #expect(files.fileExists(atPath: kept.path))
+/// One after the other: they share the timer that deletes the recording.
+@Suite(.serialized) @MainActor struct KeptRecordingTests {
+    @MainActor @Test func aFailedRecordingIsKeptForAWeek() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let kept = folder.appending(path: "Quill/kept.caf"), files = FileManager.default
+        for text in ["first", "second"] {
+            let new = folder.appending(path: "new.caf")
+            try Data(text.utf8).write(to: new)
+            QuillController.keep(new, as: kept)
+            #expect(!files.fileExists(atPath: new.path))
+            #expect(try String(contentsOf: kept, encoding: .utf8) == text)
+        }
+        QuillController.keep(kept, as: kept)   // a retry that failed again
+        #expect(files.fileExists(atPath: kept.path))
 
-    try files.setAttributes([.modificationDate: Date().addingTimeInterval(-6 * 86_400)], ofItemAtPath: kept.path)
-    QuillController.dropOldRecording(kept)
-    #expect(files.fileExists(atPath: kept.path))
-    try files.setAttributes([.modificationDate: Date().addingTimeInterval(-8 * 86_400)], ofItemAtPath: kept.path)
-    QuillController.dropOldRecording(kept)
-    #expect(!files.fileExists(atPath: kept.path))
+        try files.setAttributes([.modificationDate: Date().addingTimeInterval(-6 * 86_400)], ofItemAtPath: kept.path)
+        QuillController.dropOldRecording(kept)
+        #expect(files.fileExists(atPath: kept.path))
+        try files.setAttributes([.modificationDate: Date().addingTimeInterval(-8 * 86_400)], ofItemAtPath: kept.path)
+        QuillController.dropOldRecording(kept)
+        #expect(!files.fileExists(atPath: kept.path))
+    }
+
+    @MainActor @Test func aKeptRecordingGoesWhileMacHubKeepsRunning() async throws {
+        let kept = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/kept.caf"), files = FileManager.default
+        defer { try? files.removeItem(at: kept.deletingLastPathComponent()) }
+        let new = files.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+        try Data("words".utf8).write(to: new)
+        QuillController.keep(new, as: kept)
+        #expect(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        QuillController.dropOldRecording(kept, after: 0.5)
+        #expect(files.fileExists(atPath: kept.path))
+        for _ in 0..<100 where files.fileExists(atPath: kept.path) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!files.fileExists(atPath: kept.path))
+    }
 }
 
 @MainActor @Test func theLanguageSurvivesAChangeOfModel() {
@@ -46,19 +62,6 @@ import Testing
         let choice = SettingsWindow.choice(saved, in: ids)
         #expect(choice.known && choice.ids == ids && choice.ids[choice.index] == shown)
     }
-}
-
-@MainActor @Test func aKeptRecordingGoesWhileMacHubKeepsRunning() async throws {
-    let kept = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/kept.caf"), files = FileManager.default
-    defer { try? files.removeItem(at: kept.deletingLastPathComponent()) }
-    let new = files.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
-    try Data("words".utf8).write(to: new)
-    QuillController.keep(new, as: kept)
-    #expect(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
-    QuillController.dropOldRecording(kept, after: 0.5)
-    #expect(files.fileExists(atPath: kept.path))
-    for _ in 0..<100 where files.fileExists(atPath: kept.path) { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(!files.fileExists(atPath: kept.path))
 }
 
 @MainActor @Test func theWayToRetryIsNeverCutOff() {

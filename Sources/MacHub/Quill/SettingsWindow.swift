@@ -398,7 +398,8 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
             language.selectItem(at: choice.index)
             guard choice.known else { return }
             // "en" becomes "en_US" for Apple's engine; "en_GB" stays, because every model understands it.
-            if prefs.language != "auto", !prefs.language.contains("_") { prefs.language = choice.ids[choice.index] }
+            let shown = choice.ids[choice.index]
+            if prefs.language != "auto", !prefs.language.contains("_"), prefs.language != shown { prefs.language = shown }      // saving also marks it as chosen
             await checkLanguage()
         }
     }
