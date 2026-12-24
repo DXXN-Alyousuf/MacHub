@@ -6,7 +6,7 @@
 
 <p align="center">
   One small menu-bar app for file actions, dictation, scrolling screenshots and a cleaner clipboard.<br>
-  Version 2.0 beta 1 · macOS 14 or later · Apple silicon · Apache-2.0
+  Version 2.0 beta 5 · macOS 14 or later · Apple silicon · Apache-2.0
 </p>
 
 <p align="center">
