@@ -5,18 +5,23 @@
 <h1 align="center">Mac Hub</h1>
 
 <p align="center">
-  One small menu-bar app for file actions, dictation, scrolling screenshots and a cleaner clipboard.<br>
-  Version 2.1 · macOS 14 or later · Apple silicon · Apache-2.0
+  <b>Drag files, hold ⌘, and a wheel of actions opens.</b><br>
+  Convert, share, shrink or move them without opening another app.
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>Download the latest release</b></a>
+  <img src="docs/images/demo.gif" width="720" alt="Animation: a photo is dragged out of a folder, ⌘ opens the wheel, the photo is dropped on JPEG, and a converted copy appears beside the original">
 </p>
 
 <p align="center">
-  <img src="docs/images/wheel-2-actions.png" width="300" alt="The Actions wheel for a dragged file">
-  <img src="docs/images/wheel-2-tools.png" width="300" alt="The Tools wheel, which needs no file">
+  <a href="../../releases/latest"><b>Download Mac Hub</b></a><br>
+  Free and open source · macOS 14 or later · Apple silicon · Version 2.1
 </p>
+
+Mac Hub lives in the menu bar. Besides the wheel it has dictation, a shelf for files, scrolling screenshots, text from the screen and a cleaner clipboard. There is no account and no tracking, and files and recordings stay on your Mac unless you choose otherwise.
+
+> [!NOTE]
+> macOS blocks Mac Hub the first time, because it is not notarized by Apple. [Opening it takes four steps](#install), and you can also [build it yourself](#build-from-source).
 
 ## What it does
 
@@ -31,6 +36,11 @@
 - **Clean links.** Tracking parameters are removed from links you copy.
 - **Clean paste.** Text copied from a terminal loses its stray codes, borders and broken line wraps.
 
+<p align="center">
+  <img src="docs/images/wheel-2-actions.png" width="280" alt="The Actions wheel for a dragged file">
+  <img src="docs/images/wheel-2-tools.png" width="280" alt="The Tools wheel, which needs no file">
+</p>
+
 ## Install
 
 1. Download `MacHub-2.1.2.dmg` from [Releases](../../releases/latest).
@@ -43,8 +53,6 @@ Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the f
 ### Updates
 
 Mac Hub looks for a new version once a day and turns its menu-bar icon blue when there is one. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click, and Mac Hub asks you to finish a running dictation, conversion or timer first. Coming from 2.0 or older, install the new version by hand once, as above.
-
-If you would rather not run an app that is not notarized, [build it from source](#build-from-source).
 
 ### Permissions
 
