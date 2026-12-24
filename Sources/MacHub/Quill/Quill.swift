@@ -56,8 +56,8 @@ final class QuillController: NSObject {
 
     private func warmOllama() {
         guard prefs.cleanup == "medium", !prefs.routerTidy, !prefs.ollamaModel.isEmpty else { return }
-        let model = prefs.ollamaModel
-        Task { await OllamaControl.warm(model) }
+        let model = prefs.ollamaModel, system = polishPrompt()
+        Task { await OllamaControl.warm(model, system: system) }
     }
 
     func openSettings() { StatusMenu.shared.showSettings(.dictation) }
@@ -66,7 +66,7 @@ final class QuillController: NSObject {
 
     private func show(_ title: String) { StatusMenu.shared.dictationTitle = title }
 
-    /// Models load on first use and are released after a few idle minutes, so an idle Quill stays small.
+    /// Models load on first use and are released after an idle minute, so an idle Mac Hub stays small.
     private func ensureLoaded() async {
         if provider != nil { return }
         if loadTask == nil { loadTask = Task { await prepare(); loadTask = nil } }
@@ -76,7 +76,7 @@ final class QuillController: NSObject {
     private func scheduleIdleUnload() {
         idleTask?.cancel()
         idleTask = Task {
-            try? await Task.sleep(for: .seconds(300))
+            try? await Task.sleep(for: .seconds(60))      // loading again takes a third of a second, while you speak
             guard !Task.isCancelled, !recording, !busy else { return }
             provider = nil
         }
@@ -87,10 +87,18 @@ final class QuillController: NSObject {
         guard let model = SpeechModel.catalog.first(where: { $0.id == id }) else { return fail("Unknown speech model \(id)") }
         provider = nil
         loadError = nil
-        let provider = model.makeProvider()
-        do { try await provider.prepare(model: model, download: false) }
-        catch { return fail(error.localizedDescription) }
-        self.provider = provider
+        do {
+            // Apple's engine already lives outside this app.
+            let outside = model.engine == .parakeet ? Bundle.main.executableURL.map(SpeechHelper.init(program:)) : nil
+            var provider: any SpeechProvider = outside ?? model.makeProvider()
+            do { try await provider.prepare(model: model, download: false) }
+            catch where outside != nil && !(error is SpeechError) {      // no helper? Then load it here.
+                provider = model.makeProvider()
+                try await provider.prepare(model: model, download: false)
+            }
+            guard id == prefs.speechModel else { return }      // another model was chosen meanwhile
+            self.provider = provider
+        } catch { return fail(error.localizedDescription) }
         loadError = nil
         show("")
     }

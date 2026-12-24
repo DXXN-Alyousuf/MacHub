@@ -17,11 +17,14 @@ public enum Ollama {
     }
 
     /// One non-streaming chat turn: system instructions plus a user message, returning the reply text.
-    public static func chat(model: String, system: String, user: String, timeout: TimeInterval) async throws -> String {
+    /// `limit` caps the reply's length in tokens.
+    public static func chat(model: String, system: String, user: String, timeout: TimeInterval, limit: Int? = nil) async throws -> String {
+        var options: [String: Any] = ["temperature": 0.3, "num_ctx": contextLength]
+        options["num_predict"] = limit
         let body: [String: Any] = [
             "model": model, "stream": false, "think": false, "keep_alive": "2m",
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
-            "options": ["temperature": 0.3, "num_ctx": contextLength],
+            "options": options,
         ]
         return try JSONDecoder().decode(Chat.self, from: try await send("chat", body, timeout: timeout)).message.content
     }

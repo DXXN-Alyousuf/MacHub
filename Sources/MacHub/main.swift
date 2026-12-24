@@ -11,7 +11,9 @@ import UniformTypeIdentifiers
 //   Spoke --convert <file> <format>     Spoke --targets <file>     Spoke --calc "<sum>"
 //   Spoke --render <png> [wheel#] [--no-files] [--dragging]    (draws the wheel; --no-files = the tool wheels)
 let args = CommandLine.arguments
-if args.contains("--hotkeys") {
+if args.count == 3, args[1] == "--speech-helper" {
+    SpeechHelper.serve(args[2])      // not a test: Mac Hub starts this copy of itself for dictation
+} else if args.contains("--hotkeys") {
     // Every default shortcut must register. Quit the three old apps first or they hold theirs.
     _ = NSApplication.shared
     var ok = true

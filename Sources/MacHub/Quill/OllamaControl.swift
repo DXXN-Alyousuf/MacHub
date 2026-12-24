@@ -1,4 +1,5 @@
 import AppKit
+import MacHubCore
 
 /// Makes sure Ollama is up before Quill asks it to clean text, and keeps the model loaded.
 enum OllamaControl {
@@ -29,12 +30,10 @@ enum OllamaControl {
         return false
     }
 
-    /// Loads the model into memory so the first dictation isn't slowed (or timed out) by a cold start.
-    static func warm(_ model: String) async {
+    /// Loads the model and lets it read the instructions while you speak. Ollama remembers them, so tidying
+    /// starts with your words: about a second sooner than with the model loaded alone.
+    static func warm(_ model: String, system: String) async {
         guard !model.isEmpty, await ensureRunning() else { return }
-        var request = URLRequest(url: base.appending(path: "generate"), timeoutInterval: 120)
-        request.httpMethod = "POST"
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["model": model, "prompt": "", "keep_alive": "5m", "stream": false, "options": ["num_ctx": 8192]])
-        _ = try? await URLSession.shared.data(for: request)
+        _ = try? await Ollama.chat(model: model, system: system, user: "", timeout: 120, limit: 1)
     }
 }
