@@ -36,4 +36,5 @@ hdiutil detach "$DISK" >/dev/null
 trap - EXIT
 hdiutil convert "$IMAGE" -format UDZO -o "$IMAGE.packed.dmg" >/dev/null
 mv -f "$IMAGE.packed.dmg" "dist/MacHub-$VERSION.dmg"      # only now replace an earlier build of the same version
+rm -f "$IMAGE"      # 200 MB
 echo "Built build/Mac Hub.app and dist/MacHub-$VERSION.dmg"
