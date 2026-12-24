@@ -7,7 +7,7 @@ enum SettingsPane: Hashable {
     case wheel(UUID)
     case shelf
     case general
-    case menu, dictation, capture, clipboard, permissions
+    case menu, dictation, capture, clipboard, permissions, whatsNew
 }
 
 /// UI-only state lives here (SwiftUI's @State macro needs full Xcode; this builds with plain Command Line Tools too).
@@ -55,6 +55,8 @@ struct SettingsView: View {
                 ClipboardPane(ui: ui)
             case .permissions?:
                 PermissionsPane(ui: ui)
+            case .whatsNew?:
+                WhatsNewPane()
             case nil:
                 Text("Select a wheel").foregroundStyle(.secondary)
             }
@@ -79,7 +81,7 @@ struct SettingsSidebar: View {
     private static let pages: [(SettingsPane, String, String)] = [
         (.menu, "Menu Bar", "menubar.rectangle"), (.general, "General", "gearshape"), (.dictation, "Dictation", "mic"),
         (.capture, "Screen Capture", "camera.viewfinder"), (.clipboard, "Clipboard", "clipboard"), (.shelf, "Shelf", "tray.full"),
-        (.permissions, "Permissions", "lock.shield"),
+        (.permissions, "Permissions", "lock.shield"), (.whatsNew, "What's New", "sparkles"),
     ]
 
     /// The chosen page is blue like the slice you point at, also when another window is in front.
@@ -448,7 +450,7 @@ struct WedgeEditor: View {
                 .fixedSize()
             }
             HStack {
-                Text("Highlight colour")
+                Text("Highlight colour").accessibilityHidden(true)
                 Spacer()
                 ColorPicker("Highlight colour", selection: color, supportsOpacity: false).labelsHidden()
                 Button("Reset") { wedge.color = nil }.disabled(wedge.color == nil)
@@ -518,11 +520,11 @@ struct GeneralPane: View {
                 Toggle("Open at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin))
             }
             Card(title: "Wheel", symbol: "circle.hexagongrid") {
-                LabeledContent("Size") {
+                LabeledContent {
                     Slider(value: Binding(get: { store.config.wheelScale ?? 1 }, set: { store.config.wheelScale = $0 }),
                            in: 0.7...1.4)
-                        .frame(maxWidth: 260)
-                }
+                        .frame(maxWidth: 260).accessibilityLabel("Wheel size")
+                } label: { Text("Size").accessibilityHidden(true) }
                 Toggle("Shelf drop arc above the wheel (while dragging)", isOn: Binding(
                     get: { store.config.shelfEnabled ?? true }, set: { store.config.shelfEnabled = $0 }))
                 Toggle("Haptic feedback", isOn: Binding(get: { store.config.haptics ?? true }, set: { store.config.haptics = $0 }))

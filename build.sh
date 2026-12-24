@@ -13,7 +13,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MacHub"
 strip -x "$APP/Contents/MacOS/MacHub"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png Resources/clearurls-rules.json "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png Resources/clearurls-rules.json ROADMAP.md "$APP/Contents/Resources/"
 cp -R Resources/Licenses "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/Licenses/Apache-2.0.txt"
 xattr -cr "$APP"
@@ -29,9 +29,11 @@ DISK="/Volumes/Mac Hub"
 # macOS notes that image's path in the layout, so it is made in /tmp: the DMG is public.
 IMAGE=$(mktemp -d /tmp/machub.XXXXXX)/window.dmg
 hdiutil create -volname "Mac Hub" -srcfolder "$STAGE" -fs HFS+ -format UDRW -size 200m "$IMAGE" >/dev/null
+trap 'hdiutil detach -force "$DISK" >/dev/null 2>&1 || true' EXIT      # never leave it mounted, whatever goes wrong
 hdiutil attach -nobrowse -noautoopen "$IMAGE" >/dev/null
-swift Resources/dmg-window.swift "$DISK" "$VERSION" || { hdiutil detach "$DISK" >/dev/null; exit 1; }
+swift Resources/dmg-window.swift "$DISK" "$VERSION"
 hdiutil detach "$DISK" >/dev/null
-rm -f "dist/MacHub-$VERSION.dmg"
-hdiutil convert "$IMAGE" -format UDZO -o "dist/MacHub-$VERSION.dmg" >/dev/null
+trap - EXIT
+hdiutil convert "$IMAGE" -format UDZO -o "$IMAGE.packed.dmg" >/dev/null
+mv -f "$IMAGE.packed.dmg" "dist/MacHub-$VERSION.dmg"      # only now replace an earlier build of the same version
 echo "Built build/Mac Hub.app and dist/MacHub-$VERSION.dmg"

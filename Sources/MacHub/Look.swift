@@ -143,10 +143,10 @@ struct Field: View {
     var axis = Axis.horizontal
 
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent {
             TextField(title, text: $text, prompt: prompt.map { Text($0) }, axis: axis)
                 .labelsHidden().textFieldStyle(.roundedBorder).frame(maxWidth: 320)
-        }
+        } label: { Text(title).accessibilityHidden(true) }      // the field says it
     }
 }
 
@@ -156,6 +156,6 @@ struct Choice<Value: Hashable, Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        LabeledContent(title) { Picker(title, selection: $selection) { content }.labelsHidden().fixedSize() }
+        LabeledContent { Picker(title, selection: $selection) { content }.labelsHidden().fixedSize() } label: { Text(title).accessibilityHidden(true) }
     }
 }

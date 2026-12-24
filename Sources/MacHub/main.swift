@@ -154,6 +154,7 @@ if args.count == 3, args[1] == "--speech-helper" {
             case "capture": ui.pane = .capture
             case "clipboard": ui.pane = .clipboard
             case "permissions": ui.pane = .permissions
+            case "news": ui.pane = .whatsNew
             default:
                 let n = Int(args[j + 1]) ?? 0
                 if store.config.wheels.indices.contains(n) { ui.pane = .wheel(store.config.wheels[n].id) }

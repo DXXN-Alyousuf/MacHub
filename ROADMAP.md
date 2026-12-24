@@ -1,29 +1,16 @@
-# Mac Hub roadmap
+# Mac Hub: releases and roadmap
 
-What has changed and what comes next. Ticked items are in the version named above them.
+What comes next and what each version changed. Mac Hub shows the same list in Settings → What's New.
 
 Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issues/new).
 
-## Bug fixes (1.4.1)
+## Planned
 
-- [x] Dictation history and vocabulary survive a restart
-- [x] The microphone always stops when a dictation ends or is cancelled
-- [x] No 20-second wait when Ollama is not installed
-- [x] `.gz` archives extract without damage
-- [x] A mistake in `wheels.json` no longer loses your wheels
+- [ ] **Updates that install themselves.** One click in Mac Hub downloads and installs a new version.
+- [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
+- [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
 
-## Smaller improvements (1.4.2)
-
-- [x] Messages about permissions say "Mac Hub", not "Spoke"
-- [x] A QR scan blocked by a missing permission no longer turns the next scrolling capture into a QR scan, and QR scans only need Screen Recording
-- [x] "To Desktop" leaves a file alone when it is already on the Desktop
-- [x] The 5-minute timer and Pomodoro no longer cancel each other
-- [x] Renaming a wheel keeps it included in other wheels
-- [x] One Settings page shows which permissions are allowed and which are missing
-- [x] Cancelling a dictation and starting again at once works
-- [x] Tests that save files and read them back
-
-## New in 2.0 (beta)
+## 2.0 (beta)
 
 - [x] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
 - [x] **Update alert.** Look for a new version once a day and tell people, with a link in the menu and a dot on the menu-bar icon.
@@ -41,3 +28,37 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] **More dictation languages.** Offer Apple's on-device speech engine beside Parakeet.
 - [x] **Conversion progress.** Long conversions show how far they are, and video to GIF says when it keeps only the first 10 seconds.
 - [x] **Auto clicker.** A tool on the Tools wheel: choose the speed and the number of clicks. Esc or moving the mouse stops it, and it uses nothing while it is off.
+- [x] **One look.** Settings, the welcome guide, the shelf, the messages and the calculator share the wheel's glass look, in light and dark mode.
+- [x] **What's New.** This list, inside Mac Hub.
+- [x] **Easier to install.** The disk image shows where to drag the app.
+
+## 1.4.2
+
+- [x] Messages about permissions say "Mac Hub", not "Spoke"
+- [x] A QR scan blocked by a missing permission no longer turns the next scrolling capture into a QR scan, and QR scans only need Screen Recording
+- [x] "To Desktop" leaves a file alone when it is already on the Desktop
+- [x] The 5-minute timer and Pomodoro no longer cancel each other
+- [x] Renaming a wheel keeps it included in other wheels
+- [x] One Settings page shows which permissions are allowed and which are missing
+- [x] Cancelling a dictation and starting again at once works
+- [x] Tests that save files and read them back
+
+## 1.4.1
+
+- [x] Dictation history and vocabulary survive a restart
+- [x] The microphone always stops when a dictation ends or is cancelled
+- [x] No 20-second wait when Ollama is not installed
+- [x] `.gz` archives extract without damage
+- [x] A mistake in `wheels.json` no longer loses your wheels
+
+## 1.4
+
+The first version on GitHub.
+
+- [x] Every shortcut can be changed or removed in Settings
+
+## 1.0 to 1.3
+
+- [x] Spoke, Quill and ScrollShot became one app
+- [x] Tracking codes are removed from copied links, and text from a terminal is tidied, by itself if you like
+- [x] One Settings window, and a menu that you can arrange

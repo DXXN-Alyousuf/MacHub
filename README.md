@@ -130,7 +130,7 @@ The folder names come from the three separate apps that Mac Hub replaced. If you
 
 ## Roadmap
 
-[ROADMAP.md](ROADMAP.md) lists what is planned and what each version changed.
+[ROADMAP.md](ROADMAP.md) lists what is planned and what each version changed. Mac Hub shows the same list in Settings → What's New.
 
 ## Feedback
 
