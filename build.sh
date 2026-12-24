@@ -17,7 +17,8 @@ cp -R Resources/Licenses "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/Licenses/Apache-2.0.txt"
 xattr -cr "$APP"
 # A fixed designated requirement keeps the privacy permissions across rebuilds.
-codesign --force --sign - -r='designated => identifier "local.machub"' "$APP"
+# The hardened runtime keeps other programs from loading code into Mac Hub. Without its entitlements, macOS would refuse the microphone, camera and Finder.
+codesign --force --sign - --options runtime --entitlements Resources/MacHub.entitlements -r='designated => identifier "local.machub"' "$APP"
 mkdir -p build dist
 rm -rf "build/Mac Hub.app"; ditto --noextattr --norsrc "$APP" "build/Mac Hub.app"
 STAGE=$(mktemp -d)
