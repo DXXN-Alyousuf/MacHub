@@ -13,15 +13,15 @@ final class ConfigStore {
     }
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var knownModDate: Date?
+    /// The file on disk couldn't be read, so save() must keep a copy before replacing it.
+    @ObservationIgnored private var unreadable = false
 
-    let url: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Spoke", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("wheels.json")
-    }()
+    let url: URL
 
-    init() {
+    init(folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Spoke", isDirectory: true)) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        url = folder.appendingPathComponent("wheels.json")
         enabled = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
     }
 
@@ -40,6 +40,7 @@ final class ConfigStore {
     }
 
     func load() {
+        unreadable = false
         if !FileManager.default.fileExists(atPath: url.path) {
             config = .sample
             save()
@@ -74,7 +75,10 @@ final class ConfigStore {
             config = cfg
             lastError = nil
         } catch {
-            lastError = "wheels.json: \(error.localizedDescription)"
+            unreadable = true
+            lastError = "wheels.json wasn't loaded: \(error.localizedDescription)"
+            // At launch there are no wheels yet. A failed reload keeps the ones in use.
+            if config.wheels.isEmpty { config = .sample }
         }
         knownModDate = modDate()
         onChange?()
@@ -82,6 +86,12 @@ final class ConfigStore {
 
     func save() {
         do {
+            if unreadable, FileManager.default.fileExists(atPath: url.path) {
+                let copy = Converter.uniqueURL(dir: url.deletingLastPathComponent(), base: "wheels (unreadable)", ext: "json")
+                try FileManager.default.copyItem(at: url, to: copy)
+                message = "Your old wheels.json is saved next to it as \(copy.lastPathComponent)."
+            }
+            unreadable = false
             try encoder.encode(config).write(to: url, options: .atomic)
             lastError = nil
         } catch {

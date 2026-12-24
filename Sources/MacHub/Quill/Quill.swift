@@ -135,7 +135,15 @@ final class QuillController: NSObject {
         idleTask?.cancel()
         recording = true
         loadError = nil
-        Task { await ensureLoaded() }   // loads while you speak
+        let token = generation
+        Task {   // loads while you speak
+            await ensureLoaded()
+            // Without a model there is nothing to record for. The error stays on screen.
+            guard provider == nil, recording, generation == token else { return }
+            recording = false
+            await startTask?.value
+            recorder.cancel()
+        }
         warmOllama()
         target = NSWorkspace.shared.frontmostApplication
         show("🔴")
@@ -193,11 +201,12 @@ final class QuillController: NSObject {
     }
 
     private func process(_ token: Int) async throws {
+        // First, whatever happens next: only this turns the microphone off.
+        let audio = try await recorder.finish()
+        defer { try? FileManager.default.removeItem(at: audio.url) }
+        guard token == generation else { return }
         await ensureLoaded()
         guard token == generation, let provider else { return }
-        let audio = try await recorder.finish()
-        guard token == generation else { return }
-        defer { try? FileManager.default.removeItem(at: audio.url) }
         guard audio.hasSpeech else { Overlay.shared.show(text: "Didn’t hear anything", hideAfter: 1.5); return }
         let language = prefs.language
         let entries = DataStore.shared.vocabulary

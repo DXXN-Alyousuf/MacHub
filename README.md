@@ -6,7 +6,7 @@
 
 <p align="center">
   One small menu-bar app for file actions, dictation, scrolling screenshots and a cleaner clipboard.<br>
-  Version 1.4.0 · macOS 14 or later · Apple silicon · Apache-2.0
+  Version 1.4.1 · macOS 14 or later · Apple silicon · Apache-2.0
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 
 ## Install
 
-1. Download `MacHub-1.4.0.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-1.4.1.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.

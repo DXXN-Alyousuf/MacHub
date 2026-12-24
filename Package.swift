@@ -11,7 +11,8 @@ let package = Package(
         .target(name: "MacHubCore", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
         // Spoke, ScrollShot and Quill app code was written for Swift 5 mode
         .executableTarget(name: "MacHub", dependencies: ["MacHubCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "MacHubCoreTests", dependencies: ["MacHubCore"])
+        .testTarget(name: "MacHubCoreTests", dependencies: ["MacHubCore"]),
+        .testTarget(name: "MacHubTests", dependencies: ["MacHub"], swiftSettings: [.swiftLanguageMode(.v5)])
     ],
     swiftLanguageModes: [.v6]
 )

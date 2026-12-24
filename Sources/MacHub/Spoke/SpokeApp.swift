@@ -26,7 +26,10 @@ struct SpokeApp: App {
         let args = CommandLine.arguments
         NSApp.setActivationPolicy(.accessory)
         let store = ConfigStore.shared
-        store.onChange = { [weak self] in self?.registerFinderHotKey() }
+        store.onChange = { [weak self] in
+            self?.registerFinderHotKey()
+            if let problem = store.lastError { Toast.show(problem, ok: false) }
+        }
         store.load()
         monitor.start()
         registerFinderHotKey()

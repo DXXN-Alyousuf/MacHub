@@ -12,12 +12,16 @@ enum OllamaControl {
     }
 
     /// Opens the Ollama app in the background when it isn't running, and waits up to 20 seconds for it.
+    /// Without the app there is nothing to wait for.
     static func ensureRunning() async -> Bool {
         if await isUp() { return true }
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         open.arguments = ["-g", "-a", "Ollama"]
-        try? open.run()
+        open.standardError = FileHandle.nullDevice
+        do { try open.run() } catch { return false }
+        open.waitUntilExit()
+        guard open.terminationStatus == 0 else { return false }
         for _ in 0..<40 {
             try? await Task.sleep(for: .milliseconds(500))
             if await isUp() { return true }

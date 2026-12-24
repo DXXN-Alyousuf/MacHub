@@ -23,11 +23,17 @@ final class DataStore {
     var vocabulary: [VocabularyEntry] { didSet { save() } }
     var history: [HistoryItem] { didSet { save() } }
 
-    private init() {
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Quill")
+    init(folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Quill")) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         url = folder.appending(path: "data.json")
-        let file = (try? JSONDecoder().decode(File.self, from: Data(contentsOf: url))) ?? File()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601   // must match save()
+        let saved = try? decoder.decode(File.self, from: Data(contentsOf: url))
+        if saved == nil, FileManager.default.fileExists(atPath: url.path) {
+            // Set an unreadable file aside, or the next save would replace it.
+            try? FileManager.default.moveItem(at: url, to: Converter.uniqueURL(dir: folder, base: "data (unreadable)", ext: "json"))
+        }
+        let file = saved ?? File()
         vocabulary = file.vocabulary
         history = file.history
     }

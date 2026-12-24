@@ -405,8 +405,10 @@ enum DataDocs {
             switch input.pathExtension.lowercased() {
             case "zip": try run("/usr/bin/ditto", ["-x", "-k", input.path, dir.path])
             case "gz" where !input.lastPathComponent.lowercased().hasSuffix(".tar.gz"):
-                let data = try run("/usr/bin/gunzip", ["-c", input.path])
-                try data.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+                // Unpacked in place: reading the output as text would damage anything that isn't text.
+                let copy = dir.appendingPathComponent(name + ".gz")
+                try FileManager.default.copyItem(at: input, to: copy)
+                try run("/usr/bin/gunzip", [copy.path])
             default: try run("/usr/bin/tar", ["-xf", input.path, "-C", dir.path])
             }
         } catch {
