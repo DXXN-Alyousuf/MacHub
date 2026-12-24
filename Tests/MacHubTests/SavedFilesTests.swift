@@ -92,3 +92,33 @@ private func names(in folder: URL) throws -> [String] {
     #expect(throws: (any Error).self) { try DataDocs.extract(bad) }
     #expect(try !names(in: folder).contains { $0.hasPrefix("bad (converted)") })
 }
+
+/// A version 6 file, as 1.4 wrote it: upgrading adds the new tools and the Images wheel, and nothing the user removed.
+@Test func upgradeAddsTheNewToolsOnly() throws {
+    let folder = try scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var old = Config.sample
+    old.schema = 6
+    old.wheels.removeAll { ["Clipboard", "Images", "Apps"].contains($0.name) }
+    let tools = try #require(old.wheels.firstIndex { $0.name == "Tools" })
+    old.wheels[tools].wedges.removeAll { ["screenText", "autoClicker", "emoji"].contains($0.params?["name"]) }
+    try JSONEncoder().encode(old).write(to: folder.appending(path: "wheels.json"))
+
+    let store = ConfigStore(folder: folder)
+    store.load()
+    #expect(store.config.schema == Config.currentSchema)
+    #expect(store.config.wheels.map(\.name) == old.wheels.map(\.name) + ["Images"])
+    let names = store.config.wheels[tools].wedges.compactMap { $0.params?["name"] }
+    #expect(names == old.wheels[tools].wedges.compactMap { $0.params?["name"] } + ["screenText", "autoClicker"])
+    let again = ConfigStore(folder: folder)
+    again.load()
+    #expect(again.config.wheels.map(\.signature) == store.config.wheels.map(\.signature))
+}
+
+@Test func imageActionsShowOnlyForPictures() {
+    let store = ConfigStore(folder: FileManager.default.temporaryDirectory.appending(path: "machub-tests-\(UUID().uuidString)"))
+    store.config = .sample
+    func wheels(_ files: [String]) -> [String] { store.candidates(flags: nil, urls: files.map { URL(fileURLWithPath: $0) }).map(\.name) }
+    #expect(wheels(["/tmp/a.png", "/tmp/b.heic"]).contains("Images"))
+    #expect(!wheels(["/tmp/a.png", "/tmp/b.pdf"]).contains("Images"))
+}

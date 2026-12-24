@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4.2</string>
+	<string>2.0.0-beta.1</string>
 	<key>CFBundleVersion</key>
-	<string>1.4.2</string>
+	<string>2.0.0</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
@@ -29,6 +29,8 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictation records your voice on this Mac.</string>
+	<string>Dictation records your voice while you hold or press the shortcut.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Dictation can use Apple's speech recognition, which runs on this Mac.</string>
 </dict>
 </plist>

@@ -82,7 +82,7 @@ if args.contains("--hotkeys") {
         show("all removed")
         for (i, shortcut) in Shortcut.allCases.enumerated() {
             let key = [(kVK_ANSI_1, "1"), (kVK_ANSI_2, "2"), (kVK_ANSI_3, "3"), (kVK_ANSI_4, "4"), (kVK_ANSI_5, "5"),
-                       (kVK_ANSI_6, "6"), (kVK_ANSI_7, "7"), (kVK_ANSI_8, "8")][i]
+                       (kVK_ANSI_6, "6"), (kVK_ANSI_7, "7"), (kVK_ANSI_8, "8"), (kVK_ANSI_9, "9"), (kVK_ANSI_0, "0")][i]
             recorder.start(shortcut); press(key.0, [.control, .option], key.1)
         }
         show("recorded")

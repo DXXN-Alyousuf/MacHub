@@ -56,7 +56,10 @@ final class ConfigStore {
                 // Same layout, newer defaults: keep the user's wheels and add the tool wheels.
                 try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("schema\(old).bak"))
                 // Only the wheels newer than the file, so deleted ones don't come back.
-                let missing = (old < 5 ? Config.addedWheels : []) + [Config.clipboardWheel]
+                let missing = (old < 5 ? Config.addedWheels : []) + (old < 6 ? [Config.clipboardWheel] : []) + [Config.imagesWheel]
+                if let tools = cfg.wheels.firstIndex(where: { $0.name == "Tools" }) {
+                    cfg.wheels[tools].wedges += Config.newTools.filter { new in !cfg.wheels[tools].wedges.contains { $0.params?["name"] == new.params?["name"] } }
+                }
                 for w in missing where !cfg.wheels.contains(where: { $0.name == w.name }) { cfg.wheels.append(w) }
                 cfg.schema = Config.currentSchema
                 config = cfg
@@ -154,7 +157,7 @@ final class ConfigStore {
 
     // MARK: Resolving wheels for a set of files
 
-    private func expand(_ wedges: [Wedge], avail: [String]) -> [Wedge] {
+    private func expand(_ wedges: [Wedge], avail: [String], allImages: Bool) -> [Wedge] {
         var out: [Wedge] = []
         for w in wedges {
             switch w.type {
@@ -164,6 +167,8 @@ final class ConfigStore {
                 out += avail.dropFirst(offset).prefix(limit).map { Wedge(type: "format", params: ["to": $0]) }
             case "format":
                 if avail.contains(Converter.normalize(w.params?["to"] ?? "")) { out.append(w) }
+            case "action" where Wedge.imageActions.contains(w.params?["name"] ?? ""):
+                if allImages { out.append(w) }
             default:
                 out.append(w)
             }
@@ -175,11 +180,12 @@ final class ConfigStore {
     func resolved(_ wheel: Wheel, urls: [URL]) -> Wheel {
         let avail = Converter.commonTargets(for: urls)
         var out = wheel
-        out.wedges = expand(wheel.wedges, avail: avail)
+        let allImages = !urls.isEmpty && urls.allSatisfy { Converter.kind(of: $0) == .image }
+        out.wedges = expand(wheel.wedges, avail: avail, allImages: allImages)
         out.extraRings = []
         for n in wheel.include ?? [] {
             if let other = config.wheels.first(where: { includeName($0) == n && $0.id != wheel.id }) {
-                out.extraRings.append(expand(other.wedges, avail: avail))
+                out.extraRings.append(expand(other.wedges, avail: avail, allImages: allImages))
             }
         }
         return out

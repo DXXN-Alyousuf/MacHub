@@ -145,7 +145,7 @@ struct Wedge: Codable, Identifiable, Equatable {
     static let builtinNames = ["timer", "colorPicker", "calculator", "caffeine", "mirror", "screenshot", "plainClipboard",
                                "emoji", "copyIP", "darkMode", "sleepDisplay", "screenSaver", "missionControl",
                                "emptyTrash", "ejectDisks", "toggleShelf", "reopenShelf", "shelfFromClipboard",
-                               "cleanLinks", "pasteClean", "pasteOneLine"]
+                               "cleanLinks", "pasteClean", "pasteOneLine", "screenText", "autoClicker"]
     static let builtinDefaults: [String: (String, String)] = [
         "timer": ("Timer", "timer"),
         "colorPicker": ("Color Picker", "eyedropper"),
@@ -168,6 +168,8 @@ struct Wedge: Codable, Identifiable, Equatable {
         "cleanLinks": ("Clean Links", "link"),
         "pasteClean": ("Paste Clean", "doc.on.clipboard.fill"),
         "pasteOneLine": ("Paste One Line", "arrow.right.to.line"),
+        "screenText": ("Copy Text", "text.viewfinder"),
+        "autoClicker": ("Auto Clicker", "cursorarrow.click.2"),
     ]
 
     static func appURL(_ app: String) -> URL? {
@@ -176,7 +178,10 @@ struct Wedge: Codable, Identifiable, Equatable {
     }
 
     static let actionNames = ["airdrop", "copy", "copyPath", "copyName", "reveal", "open", "quicklook", "terminal",
-                              "move", "zip", "mergePDF", "mail", "shelf", "trash", "removeBackground"]
+                              "move", "zip", "mergePDF", "mail", "shelf", "trash", "removeBackground",
+                              "resizeImage", "compressImage", "removeLocation"]
+    /// Actions that only work on pictures. Wheels leave them out when any of the files is something else.
+    static let imageActions: Set<String> = ["removeBackground", "resizeImage", "compressImage", "removeLocation"]
     static let actionDefaults: [String: (String, String)] = [
         "airdrop": ("AirDrop", "dot.radiowaves.left.and.right"),
         "copy": ("Copy", "doc.on.doc"),
@@ -193,6 +198,9 @@ struct Wedge: Codable, Identifiable, Equatable {
         "mergePDF": ("Merge PDF", "rectangle.stack"),
         "shelf": ("Shelf", "tray.and.arrow.down"),
         "removeBackground": ("Remove Background", "person.crop.rectangle"),
+        "resizeImage": ("Resize", "arrow.down.right.and.arrow.up.left"),
+        "compressImage": ("Smaller File", "arrow.down.circle"),
+        "removeLocation": ("Remove Location", "location.slash"),
     ]
     static let formatIcons: [String: String] = {
         var m: [String: String] = [:]
@@ -250,7 +258,7 @@ struct Config: Codable, Equatable {
     var haptics: Bool?
     var wheels: [Wheel]
 
-    static let currentSchema = 6
+    static let currentSchema = 7
 
     static var sample: Config {
         func fmt(_ to: String) -> Wedge { Wedge(type: "format", params: ["to": to]) }
@@ -275,7 +283,7 @@ struct Config: Codable, Equatable {
                     act("airdrop"), act("mail"), act("copyPath"), act("reveal"), act("open"),
                     act("quicklook"), act("zip"), act("removeBackground"), act("shelf"), act("trash"),
                 ], altTriggers: [[.control, .option]]),
-            ] + toolWheels + [clipboardWheel])
+            ] + toolWheels + [clipboardWheel, imagesWheel])
     }
 
     /// The formats that don't fit on the Convert wheel.
@@ -286,6 +294,21 @@ struct Config: Codable, Equatable {
 
     /// Wheels added by migrations (older configs get them appended).
     static var addedWheels: [Wheel] { [moreFormatsWheel] + toolWheels }
+
+    /// Only opens for pictures: every action on it needs one.
+    static var imagesWheel: Wheel {
+        func image(_ name: String, title: String? = nil, extra: [String: String] = [:]) -> Wedge {
+            Wedge(type: "action", title: title, params: ["name": name].merging(extra) { $1 })
+        }
+        return Wheel(name: "Images", trigger: [.command], wedges: [
+            image("resizeImage", title: "Half Size", extra: ["size": "50%"]), image("resizeImage", title: "Fit 1920", extra: ["size": "1920"]),
+            image("resizeImage", title: "Fit 1080", extra: ["size": "1080"]),
+            image("compressImage"), image("removeLocation"), image("removeBackground"),
+        ])
+    }
+
+    /// Tools added to the Tools wheel in schema 7.
+    static var newTools: [Wedge] { ["screenText", "autoClicker"].map { Wedge(type: "builtin", params: ["name": $0]) } }
 
     static var clipboardWheel: Wheel {
         Wheel(name: "Clipboard", trigger: [], wedges: ["cleanLinks", "pasteClean", "pasteOneLine"].map {
@@ -305,7 +328,7 @@ struct Config: Codable, Equatable {
                 tool("timer", title: "Pomodoro", extra: ["minutes": "25"]),
                 tool("colorPicker"), tool("calculator"), tool("caffeine"), tool("mirror"),
                 tool("screenshot"), tool("plainClipboard"), tool("emoji"), tool("toggleShelf"),
-            ]),
+            ] + newTools),
             Wheel(name: "Apps", trigger: [], wedges: [
                 app("com.apple.finder"), app("com.apple.Safari"), app("com.apple.mail"), app("com.apple.Notes"),
                 app("com.apple.MobileSMS"), app("com.apple.iCal"), app("com.apple.Music"), app("com.apple.Photos"),
