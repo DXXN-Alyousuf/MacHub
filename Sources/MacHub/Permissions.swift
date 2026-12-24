@@ -121,7 +121,7 @@ struct PermissionRow: View {
         _ = ui.permissionChecks
         let state = permission.state
         return HStack(spacing: 12) {
-            Image(systemName: permission.symbol).frame(width: 24).foregroundStyle(.secondary)
+            Image(systemName: permission.symbol).frame(width: 24).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(permission.title)
                 Text(permission.purpose).font(.caption).foregroundStyle(.secondary)

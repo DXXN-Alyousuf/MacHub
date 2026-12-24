@@ -17,12 +17,12 @@ public enum Ollama {
     }
 
     /// One non-streaming chat turn: system instructions plus a user message, returning the reply text.
-    /// `limit` caps the reply's length in tokens.
+    /// `limit` caps the reply's length in tokens. It is for warming up, so the model then stays loaded longer: you may still be speaking.
     public static func chat(model: String, system: String, user: String, timeout: TimeInterval, limit: Int? = nil) async throws -> String {
         var options: [String: Any] = ["temperature": 0.3, "num_ctx": contextLength]
         options["num_predict"] = limit
         let body: [String: Any] = [
-            "model": model, "stream": false, "think": false, "keep_alive": "2m",
+            "model": model, "stream": false, "think": false, "keep_alive": limit == nil ? "2m" : "5m",
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
             "options": options,
         ]

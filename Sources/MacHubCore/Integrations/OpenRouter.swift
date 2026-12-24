@@ -118,7 +118,7 @@ public struct OpenRouter: Sendable {
     private static func mapped(status: Int, message: String?, key: String) -> OpenRouterError {
         let text = message.map { key.isEmpty ? $0 : $0.replacingOccurrences(of: key, with: "…") } ?? "OpenRouter error \(status)"
         switch status {
-        case 401, 403: return .badKey
+        case 401: return .badKey      // 403 is a block, a missing right or a used-up limit, and says which
         case 402: return .noCredit
         case 429: return .rateLimited
         case 413: return .tooLarge

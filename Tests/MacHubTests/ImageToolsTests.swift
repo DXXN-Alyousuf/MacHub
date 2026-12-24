@@ -263,3 +263,63 @@ private func size(_ url: URL) -> Int {
         #expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:05:01 12:00:00", "\(ext)")
     }
 }
+
+private func xmp(_ prefix: String, _ namespace: String, _ name: String, _ value: String, in md: CGMutableImageMetadata) {
+    CGImageMetadataRegisterNamespaceForPrefix(md, namespace as CFString, prefix as CFString, nil)
+    let tag = CGImageMetadataTagCreate(namespace as CFString, prefix as CFString, name as CFString, .string, value as CFString)!
+    #expect(CGImageMetadataSetTagWithPath(md, nil, "\(prefix):\(name)" as CFString, tag))
+}
+
+/// Every piece of text a file says about its pictures.
+private func words(_ url: URL) -> String {
+    let src = CGImageSourceCreateWithURL(url as CFURL, nil)!
+    return (0..<CGImageSourceGetCount(src)).map { i in
+        "\(CGImageSourceCopyPropertiesAtIndex(src, i, nil) as Any) \(CGImageSourceCopyMetadataAtIndex(src, i, nil).flatMap { CGImageMetadataCreateXMPData($0, nil) }.map { String(decoding: $0 as Data, as: UTF8.self) } ?? "")"
+    }.joined()
+}
+
+@Test func removeLocationTakesPlaceNamesToo() throws {
+    let dir = makeFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let iptc: [CFString: Any] = [kCGImagePropertyIPTCDictionary: [kCGImagePropertyIPTCCity: "Townville", kCGImagePropertyIPTCSubLocation: "Hidden Street",
+                                                                  kCGImagePropertyIPTCCountryPrimaryLocationName: "Farland", kCGImagePropertyIPTCHeadline: "A nice day"]]
+    let md = CGImageMetadataCreateMutable()
+    xmp("photoshop", "http://ns.adobe.com/photoshop/1.0/", "City", "Townville", in: md)
+    xmp("photoshop", "http://ns.adobe.com/photoshop/1.0/", "Headline", "A nice day", in: md)
+    xmp("Iptc4xmpCore", "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/", "Location", "Hidden Street", in: md)
+    xmp("drone-dji", "http://www.dji.com/drone-dji/1.0/", "GpsLatitude", "51.4321", in: md)
+    for (type, ext) in [(UTType.jpeg, "jpg"), (.heic, "heic"), (.png, "png"), (.tiff, "tiff")] {
+        for (name, props, metadata) in [("iptc", iptc, nil), ("xmp", [:], md)] as [(String, [CFString: Any], CGImageMetadata?)] {
+            let input = dir.appending(path: "\(name).\(ext)")
+            save(picture(200, 100), to: input, type: type, props: props, metadata: metadata)
+            #expect(words(input).contains("Townville"), "\(name) \(ext)")
+            let after = words(try ImageTools.removeLocation(input))
+            for place in ["Townville", "Hidden Street", "Farland", "51.4321"] { #expect(!after.contains(place), "\(place) in \(name) \(ext)") }
+            #expect(after.contains("A nice day"), "\(name) \(ext)")
+        }
+    }
+}
+
+@Test func removeLocationNeverSkipsOrDropsAPicture() throws {
+    let dir = makeFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    func write(_ name: String, _ type: UTType, _ pages: [[CFString: Any]]) -> URL {
+        let url = dir.appending(path: name), dest = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, pages.count, nil)!
+        for page in pages { CGImageDestinationAddImage(dest, picture(60, 40), page as CFDictionary) }
+        #expect(CGImageDestinationFinalize(dest))
+        return url
+    }
+    for (name, type) in [("scan.tiff", UTType.tiff), ("moving.png", .png)] {
+        for pages in [[gpsProps(), gpsProps()], [[:], gpsProps()], [gpsProps(), [:]]] {
+            let input = write(name, type, pages)
+            guard words(input).contains("GPS") else { continue }      // this format doesn't keep it there
+            let before = try FileManager.default.contentsOfDirectory(atPath: dir.path).count
+            do {
+                let out = try ImageTools.removeLocation(input)
+                #expect(!words(out).contains("GPS") && CGImageSourceGetCount(CGImageSourceCreateWithURL(out as CFURL, nil)!) == 2, "\(name)")
+                try FileManager.default.removeItem(at: out)
+            } catch let error as Converter.Failure {
+                #expect(error.message.contains("more than one picture"), "\(name)")
+                #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).count == before)
+            }
+        }
+    }
+}

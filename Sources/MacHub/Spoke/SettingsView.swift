@@ -403,7 +403,7 @@ struct WedgeEditor: View {
                 if wedge.params?["name"] == "autoClicker" {
                     TextField("Clicks per second", text: param("speed"), prompt: Text("10"))
                     TextField("Number of clicks", text: param("count"), prompt: Text("100"))
-                    Text("Starts after 3 seconds, so you can place the pointer. Esc or moving the mouse stops it. Some games and websites forbid auto clickers.")
+                    Text("0.1 to 50 clicks per second, and at most 100,000 clicks. Starts after 3 seconds, so you can place the pointer. Esc or moving the mouse stops it. Some games and websites forbid auto clickers.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             case "shell":

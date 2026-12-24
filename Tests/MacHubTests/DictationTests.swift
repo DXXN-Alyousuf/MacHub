@@ -38,6 +38,49 @@ import Testing
     #expect(pick("en", []) == nil)
 }
 
+@MainActor @Test func lookingAtAnotherModelKeepsTheLanguage() {
+    let apple = ["auto", "ar_SA", "en_GB", "en_US"], parakeet = ["auto", "de", "en"]
+    let arabic = SettingsWindow.choice("ar_SA", in: parakeet)
+    #expect(!arabic.known && arabic.ids[arabic.index] == "ar_SA" && arabic.ids.dropLast() == parakeet[...])
+    for (saved, ids, shown) in [("ar_SA", apple, "ar_SA"), ("en_GB", parakeet, "en"), ("en", apple, "en_US"), ("auto", apple, "auto"), ("auto", ["en"], "en")] {
+        let choice = SettingsWindow.choice(saved, in: ids)
+        #expect(choice.known && choice.ids == ids && choice.ids[choice.index] == shown)
+    }
+}
+
+@MainActor @Test func aKeptRecordingGoesWhileMacHubKeepsRunning() async throws {
+    let kept = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/kept.caf"), files = FileManager.default
+    defer { try? files.removeItem(at: kept.deletingLastPathComponent()) }
+    let new = files.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+    try Data("words".utf8).write(to: new)
+    QuillController.keep(new, as: kept)
+    #expect(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    QuillController.dropOldRecording(kept, after: 0.5)
+    #expect(files.fileExists(atPath: kept.path))
+    for _ in 0..<100 where files.fileExists(atPath: kept.path) { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(!files.fileExists(atPath: kept.path))
+}
+
+@MainActor @Test func theWayToRetryIsNeverCutOff() {
+    let message = QuillController.keptMessage(DictationError(String(repeating: "long ", count: 40)))
+    #expect(message.prefix(147).contains("Your recording is kept: choose Retry Last Dictation in the menu."))
+}
+
+@MainActor @Test func controlCharactersAreNotPasted() {
+    #expect(QuillController.printable("a\u{1B}[201~b\r\nc\td\u{0}\u{7F}") == "a[201~b\nc\td")
+    #expect(QuillController.printable("👩‍💻 می‌خواهم é 日本語") == "👩‍💻 می‌خواهم é 日本語")
+}
+
+@MainActor @Test func theNewShortcutGivesWayToYourOwn() {
+    let saved = UserDefaults.standard.object(forKey: "shortcuts")
+    defer { UserDefaults.standard.set(saved, forKey: "shortcuts") }
+    UserDefaults.standard.removeObject(forKey: "shortcuts")
+    #expect(Shortcut.screenText.combo == Shortcut.screenText.standard)
+    let t = Shortcut.screenText.standard
+    UserDefaults.standard.set(["cleanLinks": ["code": Int(t.code), "mods": Int(t.mods), "label": t.label]], forKey: "shortcuts")
+    #expect(Shortcut.cleanLinks.combo == t && Shortcut.screenText.combo == nil)
+}
+
 @Test func theKeyGoesInAndOutOfTheKeychain() {
     let service = "Mac Hub test \(UUID().uuidString)"
     defer { _ = APIKey.write(nil, service: service) }

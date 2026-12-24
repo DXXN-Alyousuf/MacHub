@@ -19,8 +19,17 @@ import Observation
 
     /// Semver-style order. A version that can't be read has no order, so it is never newer.
     nonisolated static func isNewer(_ a: String, than b: String) -> Bool {
-        guard let x = Version(a), let y = Version(b) else { return false }
-        return y < x
+        guard let x = parts(a), let y = parts(b) else { return false }
+        let order = x.core.compare(y.core, options: .numeric)
+        if order != .orderedSame { return order == .orderedDescending }
+        // A pre-release comes before the same version without one.
+        if x.pre.isEmpty || y.pre.isEmpty { return x.pre.isEmpty && !y.pre.isEmpty }
+        return x.pre.compare(y.pre, options: .numeric) == .orderedDescending
+    }
+
+    /// "v2.0.0-beta.1" → "2" and "beta.1", because 2.0.0 is the same as 2.0. nil when it isn't a version.
+    nonisolated private static func parts(_ text: String) -> (core: String, pre: String)? {
+        text.wholeMatch(of: #/v?(\d+(?:\.\d+)*?)(?:\.0+)*(?:-(.+))?/#).map { (String($0.1), String($0.2 ?? "")) }
     }
 
     nonisolated static func remembered(_ saved: [String]?, current: String) -> Release? {
@@ -32,16 +41,12 @@ import Observation
     /// The highest non-draft release newer than `current`. Prereleases count only when `current` is one itself.
     nonisolated static func newest(in data: Data, current: String) -> Release? {
         struct Item: Decodable { var tag_name: String; var html_url: String; var draft: Bool; var prerelease: Bool }
-        guard let items = try? JSONDecoder().decode([Item].self, from: data), let now = Version(current) else { return nil }
-        var best: (version: Version, release: Release)?
-        for item in items where !item.draft && (current.contains("-") || !item.prerelease) {
-            guard let v = Version(item.tag_name), now < v, let page = URL(string: item.html_url),
-                  page.scheme == "https", page.host == "github.com" else { continue }
-            if best == nil || best!.version < v {
-                best = (v, Release(version: String(item.tag_name.drop { $0 == "v" }), page: page))
-            }
-        }
-        return best?.release
+        let items = (try? JSONDecoder().decode([Item].self, from: data)) ?? []
+        return items.compactMap { item in
+            guard !item.draft, current.contains("-") || !item.prerelease, isNewer(item.tag_name, than: current),
+                  let page = URL(string: item.html_url), page.scheme == "https", page.host == "github.com" else { return nil }
+            return Release(version: String(item.tag_name.drop { $0 == "v" }), page: page)
+        }.max { isNewer($1.version, than: $0.version) }
     }
 
     func checkIfDue() {
@@ -52,6 +57,7 @@ import Observation
 
     func check(manual: Bool = false) async {
         UserDefaults.standard.set(Date(), forKey: "updateCheckedAt")
+        if manual { status = "Checking…" }
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/DXXN-Alyousuf/MacHub/releases?per_page=20")!, timeoutInterval: 10)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("MacHub", forHTTPHeaderField: "User-Agent")
@@ -74,38 +80,5 @@ import Observation
 
     func openPage() {
         if let page = available?.page { NSWorkspace.shared.open(page) }
-    }
-
-    /// Dotted numbers, then an optional "-" pre-release tag. A leading "v" is allowed.
-    private struct Version: Equatable, Comparable {
-        var core: [Int]
-        var pre: [String]
-
-        init?(_ text: String) {
-            let s = text.hasPrefix("v") ? text.dropFirst() : Substring(text)
-            let parts = s.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
-            let numbers = parts[0].split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-            guard !numbers.contains(where: { $0 == nil }) else { return nil }
-            core = numbers.map { $0! }
-            pre = parts.count > 1 ? parts[1].split(separator: ".", omittingEmptySubsequences: false).map(String.init) : []
-        }
-
-        static func < (a: Version, b: Version) -> Bool {
-            let n = max(a.core.count, b.core.count)
-            let x = a.core + Array(repeating: 0, count: n - a.core.count)
-            let y = b.core + Array(repeating: 0, count: n - b.core.count)
-            if x != y { return x.lexicographicallyPrecedes(y) }
-            // A pre-release sorts before the same version without one.
-            if a.pre.isEmpty || b.pre.isEmpty { return !a.pre.isEmpty && b.pre.isEmpty }
-            for (p, q) in zip(a.pre, b.pre) where p != q {
-                switch (Int(p), Int(q)) {
-                case let (m?, k?): return m < k
-                case (_?, nil): return true      // numbers before text
-                case (nil, _?): return false
-                default: return p < q
-                }
-            }
-            return a.pre.count < b.pre.count
-        }
     }
 }

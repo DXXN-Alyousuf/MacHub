@@ -22,7 +22,7 @@ final class ClickRig {
         pointer: { [unowned self] in self.pointer },
         trusted: { [unowned self] in self.trusted },
         prompt: { [unowned self] in self.prompts += 1 },
-        countdown: 3, tick: 0.01,
+        tick: 0.01,
         say: { [unowned self] text, ok in self.said.append((text, ok)); self.onSay?(text) },
         registerEsc: { [unowned self] handler in self.registered += 1; self.escHandler = handler; return 7 },
         unregisterEsc: { [unowned self] id in self.unregistered.append(id) })

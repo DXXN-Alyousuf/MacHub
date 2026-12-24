@@ -22,6 +22,9 @@ final class WheelState {
         }
     }
 
+    /// Runs a tile for VoiceOver; clicks and drops are handled by the window itself.
+    @ObservationIgnored var press: ((Int) -> Void)?
+
     var layout: WheelLayout {
         // The shelf arc is a drop target, so it only exists while files are being dragged. The shelf window itself
         // is Dropshelf-style (screen edge); this arc is just a shortcut to it from the wheel.
@@ -40,7 +43,7 @@ struct WheelGeometry {
     var radius: CGFloat { max(78 * scale, count < 2 ? 0 : 57 * scale / (2 * sin(.pi / CGFloat(count)))) }
     var outer: CGFloat { radius + tile / 2 + 4 }
     /// The open middle, right up to the tiles.
-    var hub: CGFloat { max(42 * scale, radius - tile / 2 - 6 * scale) }
+    var hub: CGFloat { radius - tile / 2 - 6 * scale }
 
     /// The middle of tile `i`, from the middle of the wheel (y down). 0 is at the top, then clockwise.
     func position(_ i: Int) -> CGPoint {
@@ -134,6 +137,8 @@ struct WheelRoot: View {
                     .scaleEffect(out)
                     .opacity(state.open ? 1 : 0)
                     .offset(x: p.x * out, y: p.y * out)
+                    .accessibilityAddTraits(state.press == nil ? [] : .isButton)
+                    .accessibilityAction { state.press?(i) }
             }
             if let i = state.hovered, all.indices.contains(i) { label(all[i].display.title, i, l) }
         }

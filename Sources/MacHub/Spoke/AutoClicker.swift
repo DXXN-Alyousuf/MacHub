@@ -35,7 +35,7 @@ final class AutoClicker {
     private let pointer: () -> CGPoint
     private let trusted: () -> Bool
     private let prompt: () -> Void
-    private let countdown: Int
+    private static let countdown = 3
     private let tick: TimeInterval
     private let say: (String, Bool) -> Void
     private let registerEsc: (@escaping () -> Void) -> UInt32?
@@ -46,12 +46,12 @@ final class AutoClicker {
          pointer: @escaping () -> CGPoint = { CGEvent(source: nil)?.location ?? .zero },
          trusted: @escaping () -> Bool = { AXIsProcessTrusted() },
          prompt: @escaping () -> Void = { MainActor.assumeIsolated { QuillController.requestAccessibility() } },
-         countdown: Int = 3, tick: TimeInterval = 1,
+         tick: TimeInterval = 1,
          say: @escaping (String, Bool) -> Void = { Toast.show($0, ok: $1) },
          registerEsc: @escaping (@escaping () -> Void) -> UInt32? = { HotKeyCenter.shared.register(keyCode: 53, modifiers: 0, handler: $0) },
          unregisterEsc: @escaping (UInt32) -> Void = { HotKeyCenter.shared.unregister($0) }) {
         self.click = click; self.pointer = pointer; self.trusted = trusted; self.prompt = prompt
-        self.countdown = countdown; self.tick = tick; self.say = say
+        self.tick = tick; self.say = say
         self.registerEsc = registerEsc; self.unregisterEsc = unregisterEsc
     }
 
@@ -71,7 +71,7 @@ final class AutoClicker {
         total = count
         clicks = 0
         interval = 1 / speed
-        wait = countdown
+        wait = Self.countdown
         escID = registerEsc { [weak self] in self?.stop() }
         say("Auto clicker starts in \(wait) · Esc stops it", true)
         schedule(tick) { [weak self] in self?.countdownStep() }

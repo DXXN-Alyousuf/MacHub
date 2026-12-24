@@ -116,7 +116,7 @@ struct WelcomeView: View {
 
     private func row(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Color.accentColor).frame(width: 30)
+            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Color.accentColor).frame(width: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -163,7 +163,7 @@ struct WelcomeView: View {
             Picker("Speech model", selection: $guide.model) {
                 ForEach(SpeechModel.catalog) { model in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(model.name)  ").font(.headline) + Text(model.sizeLabel).foregroundStyle(.secondary)
+                        Text("\(Text(model.name).font(.headline))  \(Text(model.sizeLabel).foregroundStyle(.secondary))")
                         Text(model.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 3)
@@ -174,7 +174,7 @@ struct WelcomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 12) {
                 Button(guide.isDownloaded ? "Use This One" : "Download") { guide.download() }.disabled(busy)
-                if let progress = guide.progress { ProgressView(value: progress).frame(width: 140) }
+                if let progress = guide.progress { ProgressView(value: progress).frame(width: 140).accessibilityLabel("Download progress") }
                 Text(guide.status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
             }

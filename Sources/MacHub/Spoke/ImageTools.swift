@@ -42,12 +42,14 @@ enum ImageTools {
         let src = try source(input)
         guard containsLocation(src) else { throw Converter.Failure(message: "\(input.lastPathComponent) has no location in it") }
         let out = Converter.uniqueURL(dir: input.deletingLastPathComponent(), base: baseName(input) + " (no location)", ext: input.pathExtension)
-        // The copy keeps the pixels as they are. Re-encoding is the fallback if the copy leaves a location behind.
-        for attempt in [copyWithoutLocation, reencodeWithoutLocation] {
+        // The copy keeps the pixels as they are. Re-encoding is the fallback if the copy leaves a location behind,
+        // but it saves one picture only.
+        let several = CGImageSourceGetCount(src) > 1
+        for attempt in several ? [copyWithoutLocation] : [copyWithoutLocation, reencodeWithoutLocation] {
             if attempt(src, out), !fileHasLocation(out) { return out }
             try? FileManager.default.removeItem(at: out)
         }
-        throw Converter.Failure(message: "Couldn't remove the location from \(input.lastPathComponent)")
+        throw Converter.Failure(message: "Couldn't remove the location from \(input.lastPathComponent)" + (several ? ": it has more than one picture in it" : ""))
     }
 
     // MARK: Reading
@@ -119,7 +121,7 @@ enum ImageTools {
               let dest = CGImageDestinationCreateWithURL(out as CFURL, type, 1, nil) else { return false }
         // Without its own metadata passed along, a JPEG would lose the date, the camera and the rotation too.
         var opts: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true]
-        opts[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(src, 0, nil)
+        opts[kCGImageDestinationMetadata] = metadataWithoutLocation(src)
         return CGImageDestinationCopyImageSource(dest, src, opts as CFDictionary, nil)      // this also saves; finalizing would fail
     }
 
@@ -128,8 +130,8 @@ enum ImageTools {
               let dest = CGImageDestinationCreateWithURL(out as CFURL, type, 1, nil) else { return false }
         var props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
         props[kCGImagePropertyGPSDictionary] = nil
-        if let md = CGImageSourceCopyMetadataAtIndex(src, 0, nil).flatMap(CGImageMetadataCreateMutableCopy) {
-            for path in gpsPaths(md) { _ = CGImageMetadataRemoveTagWithPath(md, nil, path) }
+        props[kCGImagePropertyIPTCDictionary] = (props[kCGImagePropertyIPTCDictionary] as? [CFString: Any])?.filter { !placeFields.contains($0.key) }
+        if let md = metadataWithoutLocation(src) {
             CGImageDestinationAddImageAndMetadata(dest, cg, md, props as CFDictionary)
         } else {
             CGImageDestinationAddImage(dest, cg, props as CFDictionary)
@@ -139,23 +141,41 @@ enum ImageTools {
 
     // MARK: Location checks
 
+    /// Where a photo can say in words where it was taken: the older IPTC fields and the newer XMP tags.
+    private static let placeFields: Set<CFString> = [
+        kCGImagePropertyIPTCCity, kCGImagePropertyIPTCSubLocation, kCGImagePropertyIPTCProvinceState, kCGImagePropertyIPTCCountryPrimaryLocationCode,
+        kCGImagePropertyIPTCCountryPrimaryLocationName, kCGImagePropertyIPTCContentLocationCode, kCGImagePropertyIPTCContentLocationName,
+    ]
+    private static let placeTags: Set<String> = ["City", "State", "Country", "CountryCode", "Location", "LocationCreated", "LocationShown"]
+
+    /// True when any picture in the file has coordinates or a place name.
     private static func containsLocation(_ src: CGImageSource) -> Bool {
-        let exif = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-        let xmp = CGImageSourceCopyMetadataAtIndex(src, 0, nil).map { !gpsPaths($0).isEmpty } ?? false
-        return exif?[kCGImagePropertyGPSDictionary] != nil || xmp
+        (0..<CGImageSourceGetCount(src)).contains { i in
+            let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+            let iptc = props?[kCGImagePropertyIPTCDictionary] as? [CFString: Any] ?? [:]
+            return props?[kCGImagePropertyGPSDictionary] != nil || !placeFields.isDisjoint(with: iptc.keys)
+                || CGImageSourceCopyMetadataAtIndex(src, i, nil).map { !locationPaths($0).isEmpty } ?? false
+        }
     }
 
     /// True when the file can't be read back, so a failed write is never mistaken for a clean one.
     private static func fileHasLocation(_ url: URL) -> Bool {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return true }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(src) > 0 else { return true }
         return containsLocation(src)
     }
 
-    /// Paths of the XMP tags whose name starts with GPS, in any namespace.
-    private static func gpsPaths(_ md: CGImageMetadata) -> [CFString] {
+    private static func metadataWithoutLocation(_ src: CGImageSource) -> CGImageMetadata? {
+        guard let md = CGImageSourceCopyMetadataAtIndex(src, 0, nil).flatMap(CGImageMetadataCreateMutableCopy) else { return nil }
+        for path in locationPaths(md) { _ = CGImageMetadataRemoveTagWithPath(md, nil, path) }
+        return md
+    }
+
+    /// XMP tags with coordinates (names starting with GPS, or Gps as drones write it) or a place name, in any namespace.
+    private static func locationPaths(_ md: CGImageMetadata) -> [CFString] {
         var paths: [CFString] = []
         CGImageMetadataEnumerateTagsUsingBlock(md, nil, nil) { path, tag in
-            if (CGImageMetadataTagCopyName(tag) as String?)?.hasPrefix("GPS") == true { paths.append(path) }
+            let name = CGImageMetadataTagCopyName(tag) as String? ?? ""
+            if name.lowercased().hasPrefix("gps") || placeTags.contains(name) { paths.append(path) }
             return true
         }
         return paths

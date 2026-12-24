@@ -102,7 +102,7 @@ Wheels are stored in `~/Library/Application Support/Spoke/wheels.json`, which yo
 - No account and no analytics.
 - Audio, text and files stay on your Mac, unless you turn on OpenRouter. The optional AI clean-up talks to Ollama on your own Mac.
 - Mac Hub goes online only to download a speech model or language you choose, and once a day to ask GitHub whether a new version is out. GitHub then sees your internet address, as any website does, and nothing else about you or your Mac. You can turn the check off in Settings → General.
-- If you turn on OpenRouter, your recording (for speech) or your text (for tidying) goes to OpenRouter and to the company that runs the model you choose, together with your vocabulary list. Nothing is sent while both boxes are off.
+- If you turn on OpenRouter, your recording (for speech) or your text (for tidying) goes to OpenRouter and to the company that runs the model you choose, together with your vocabulary list and, for tidying, your Cleanup notes. Nothing is sent while both boxes are off.
 - A recording that could not be recognised is kept in `~/Library/Application Support/Quill` until you retry it, for a week at most. All other recordings are deleted at once.
 - Dictation history and vocabulary are kept in `~/Library/Application Support/Quill/data.json`.
 - Actions such as AirDrop, Mail, links and shell commands do whatever you set them to do.

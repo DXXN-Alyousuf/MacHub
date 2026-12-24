@@ -229,7 +229,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
             combo.widthAnchor.constraint(equalToConstant: 290).isActive = true
             box.widthAnchor.constraint(equalToConstant: 215).isActive = true
         }
-        return UI.card("OpenRouter (online, optional)", "Use your own OpenRouter account for either job or both. What you tick is sent to OpenRouter and to the company that runs the model: your recording for speech, your text for tidying, and your vocabulary with either. OpenRouter charges your account.", [
+        return UI.card("OpenRouter (online, optional)", "Use your own OpenRouter account for either job or both. What you tick is sent to OpenRouter and to the company that runs the model: your recording for speech, your text and your Cleanup notes for tidying, and your vocabulary with either. OpenRouter charges your account.", [
             UI.row("API key", [key, NSButton(title: "Save", target: self, action: #selector(saveKey)), removeKey, NSButton(title: "Get a key…", target: self, action: #selector(getKey))]),
             keyStatus, NSStackView(views: [routerSpeech, routerSpeechModel]), NSStackView(views: [routerTidy, routerTextModel]),
             UI.text("If speech recognition online fails, the speech model above is used.", size: 11, color: .secondaryLabelColor),
@@ -379,20 +379,36 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     /// The languages the chosen speech model knows. Keeps the chosen language when it can.
     private func reloadLanguages() {
         Task {
-            let model = SpeechModel.catalog.first { $0.id == prefs.speechModel }
-            var ids = if prefs.routerSpeech { Self.onlineLanguages } else if model?.engine == .apple { await AppleSpeechProvider.languages() } else { model?.languages ?? ["en"] }
+            let id = prefs.speechModel, online = prefs.routerSpeech
+            let model = SpeechModel.catalog.first { $0.id == id }
+            var ids = if online { Self.onlineLanguages } else if model?.engine == .apple { await AppleSpeechProvider.languages() } else { model?.languages ?? ["en"] }
+            guard id == prefs.speechModel, online == prefs.routerSpeech else { return }      // changed meanwhile: a later call fills the list
             let name = { (id: String) in Locale.current.localizedString(forIdentifier: id) ?? id }
             ids.sort { name($0).localizedCompare(name($1)) == .orderedAscending }
-            if prefs.routerSpeech || (model?.engine == .parakeet && ids.count > 1) { ids.insert("auto", at: 0) }
-            languages = ids
+            if online || ids.count > 1 { ids.insert("auto", at: 0) }
+            let choice = Self.choice(prefs.language, in: ids)
+            languages = choice.ids
             language.removeAllItems()
             // Not addItems(withTitles:), which drops a title it already has.
-            for id in ids { language.menu?.addItem(withTitle: id == "auto" ? "Find it automatically" : name(id), action: nil, keyEquivalent: "") }
-            guard let index = Self.closest(to: prefs.language, in: ids) else { return }
-            language.selectItem(at: index)
-            if prefs.language != ids[index] { prefs.language = ids[index] }
+            for (i, id) in choice.ids.enumerated() {
+                let title = id != "auto" ? name(id) : online || model?.engine != .apple ? "Find it automatically"
+                    : "This Mac’s language: \(name(Locale.current.identifier))"      // Apple's engine can't find it by itself
+                language.menu?.addItem(withTitle: i == choice.index && !choice.known ? "\(title) (not known by this model)" : title, action: nil, keyEquivalent: "")
+            }
+            language.selectItem(at: choice.index)
+            guard choice.known else { return }
+            // "en" becomes "en_US" for Apple's engine; "en_GB" stays, because every model understands it.
+            if prefs.language != "auto", !prefs.language.contains("_") { prefs.language = choice.ids[choice.index] }
             await checkLanguage()
         }
+    }
+
+    /// What the list shows for the saved language. One that the model doesn't know is added at the end, so looking at
+    /// another model never changes your choice.
+    static func choice(_ saved: String, in ids: [String]) -> (ids: [String], index: Int, known: Bool) {
+        if saved == "auto", !ids.contains("auto") { return (ids, 0, true) }      // a model for one language
+        if let i = closest(to: saved, in: ids), SpeechModel.engineLanguage(ids[i]) == SpeechModel.engineLanguage(saved) { return (ids, i, true) }
+        return (ids + [saved], ids.count, false)
     }
 
     /// "en" → "en_US" and "en_GB" → "en": the same language in the form a model lists it.
@@ -405,7 +421,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     private func checkLanguage() async {
         let old = status.stringValue.hasSuffix(Self.needsDownload)
-        guard !prefs.routerSpeech, prefs.speechModel == "apple", await !AppleSpeechProvider.isInstalled(prefs.language) else {
+        guard !prefs.routerSpeech, prefs.speechModel == "apple", await !AppleSpeechProvider.isInstalled(prefs.spokenLanguage) else {
             if old { status.stringValue = "" }
             return
         }

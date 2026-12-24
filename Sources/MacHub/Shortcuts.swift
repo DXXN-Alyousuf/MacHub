@@ -75,7 +75,14 @@ enum Shortcut: String, CaseIterable {
                 guard let spec = ConfigStore.shared.config.finderHotkey, let code = spec.keyCode else { return nil }
                 return Combo(code: code, mods: spec.modifiers.carbonMask, label: spec.label)
             default:
-                guard let v = Self.saved[rawValue] else { return standard }
+                guard let v = Self.saved[rawValue] else {
+                    // New in 2.0, so it gives way to a shortcut that already uses these keys.
+                    let taken = self == .screenText && Self.allCases.contains {
+                        guard $0 != self, let other = $0.combo else { return false }
+                        return other.code == standard.code && other.mods == standard.mods
+                    }
+                    return taken ? nil : standard
+                }
                 guard let code = v["code"] as? Int, let mods = v["mods"] as? Int, let label = v["label"] as? String else { return nil }
                 return Combo(code, mods, label)
             }

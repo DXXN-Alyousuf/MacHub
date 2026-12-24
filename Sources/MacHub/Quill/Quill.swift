@@ -222,7 +222,7 @@ final class QuillController: NSObject {
     /// The last recording that couldn't be recognized. It stays until it works, another one fails, or a week has passed.
     nonisolated static let keptRecording = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appending(path: "Quill/Last failed recording.caf")
-    private static let keptFor: TimeInterval = 7 * 86_400
+    nonisolated static let keptFor: TimeInterval = 7 * 86_400
 
     var canRetry: Bool { !recording && !busy && FileManager.default.fileExists(atPath: Self.keptRecording.path) }
 
@@ -253,12 +253,29 @@ final class QuillController: NSObject {
         try? FileManager.default.moveItem(at: url, to: kept)
         // Counts from now, not from when the recording was made.
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: kept.path)
+        var file = kept, values = URLResourceValues()
+        values.isExcludedFromBackup = true      // a copy in a backup would outlive the week
+        try? file.setResourceValues(values)
+        dropOldRecording(kept)
     }
 
-    static func dropOldRecording(_ kept: URL = keptRecording) {
-        guard let made = try? FileManager.default.attributesOfItem(atPath: kept.path)[.modificationDate] as? Date,
-              Date().timeIntervalSince(made) > keptFor else { return }
-        try? FileManager.default.removeItem(at: kept)
+    private static var expiry: Task<Void, Never>?
+
+    /// Deletes the kept recording once its week is over, now or while Mac Hub keeps running.
+    static func dropOldRecording(_ kept: URL = keptRecording, after limit: TimeInterval = keptFor) {
+        expiry?.cancel()
+        guard let made = try? FileManager.default.attributesOfItem(atPath: kept.path)[.modificationDate] as? Date else { return }
+        let left = limit - Date().timeIntervalSince(made)
+        guard left > 0 else { try? FileManager.default.removeItem(at: kept); return }
+        expiry = Task {
+            do { try await Task.sleep(for: .seconds(left)) } catch { return }
+            dropOldRecording(kept, after: limit)
+        }
+    }
+
+    /// What to do comes first, because a long reason gets cut off at the end.
+    static func keptMessage(_ error: any Error) -> String {
+        "Your recording is kept: choose Retry Last Dictation in the menu. \(sentence(error))"
     }
 
     // MARK: Recording → text → your app
@@ -321,7 +338,7 @@ final class QuillController: NSObject {
                 return
             }
             Self.keep(url)
-            throw DictationError("\(Self.sentence(error)). Your recording is kept: choose Retry Last Dictation in the menu")
+            throw DictationError(Self.keptMessage(error))
         }
         guard token == generation || url != Self.keptRecording else { return }
         try? FileManager.default.removeItem(at: url)
@@ -353,7 +370,7 @@ final class QuillController: NSObject {
             }
         }
         if english { spoken = StyleFormatter.apply(tone, to: spoken) }
-        let text = VocabularyProcessor.corrected(entries, in: spoken).text
+        let text = Self.printable(VocabularyProcessor.corrected(entries, in: spoken).text)
         guard !text.isEmpty else { Overlay.shared.hide(); return }
 
         DataStore.shared.add(HistoryItem(date: Date(), raw: recognized, text: text, app: target?.localizedName ?? "",
@@ -378,6 +395,11 @@ final class QuillController: NSObject {
     private static func sentence(_ error: any Error) -> String {
         let text = error.localizedDescription
         return text.hasSuffix(".") ? String(text.dropLast()) : text
+    }
+
+    /// A model's text is pasted into any app, a terminal included, so invisible control characters stay out.
+    static func printable(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .control || $0 == "\n" || $0 == "\t" }))
     }
 
     private func polishPrompt() -> String {

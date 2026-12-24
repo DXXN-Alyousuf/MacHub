@@ -148,12 +148,17 @@ private func jsonBody(_ data: Data) -> [String: Any] {
     }
 
     @Test(arguments: [
-        (401, OpenRouterError.badKey), (403, .badKey), (402, .noCredit), (429, .rateLimited),
+        (401, OpenRouterError.badKey), (403, .failed("OpenRouter error 403")), (402, .noCredit), (429, .rateLimited),
         (413, .tooLarge), (500, .failed("OpenRouter error 500")),
     ])
     func statusCodesMapToErrors(status: Int, expected: OpenRouterError) async {
         stub(status, "{}")
         await #expect(throws: expected) { try await client.checkKey() }
+    }
+
+    @Test func aRefusalSaysWhy() async {
+        stub(403, #"{"error":{"code":403,"message":"Key limit exceeded"}}"#)
+        await #expect(throws: OpenRouterError.failed("Key limit exceeded")) { try await client.checkKey() }
     }
 
     @Test(arguments: [

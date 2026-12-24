@@ -124,6 +124,7 @@ final class WheelController {
         guard !wheels.isEmpty else { return }
         MainActor.assumeIsolated { AutoClicker.shared.stop() }      // or it would click the wheel
         _ = emptyObserver
+        state.press = { [weak self] in self?.run($0) }
         teardown?.cancel()
         ShelfStore.shared.prune()
         self.urls = urls
