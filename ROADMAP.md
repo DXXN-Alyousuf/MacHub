@@ -25,6 +25,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 
 ## Planned
 
+- [ ] **Faster and lighter.** Give memory back after dictation and other heavy work, and make dictation start and finish sooner.
 - [ ] **Update alert.** Tell people when a new version is out, with a link to it.
 - [ ] **OpenRouter for dictation.** Use your own OpenRouter API key in dictation. You choose what it does: tidy the text, recognise the speech, or both. The key is kept in the macOS Keychain.
 - [ ] **Onboarding screen.** A first-launch guide to what the app does, the permissions it needs and the speech model.
@@ -39,3 +40,4 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Image tools on the wheel.** Resize, compress and remove location data.
 - [ ] **More dictation languages.** Offer Apple's on-device speech engine beside Parakeet.
 - [ ] **Conversion progress.** Long conversions show how far they are, and video to GIF says when it keeps only the first 10 seconds.
+- [ ] **Auto clicker.** A tool on the Tools wheel: choose the speed and the number of clicks. Esc or moving the mouse stops it, and it uses nothing while it is off.
