@@ -9,7 +9,10 @@ import Observation
 
     /// Remembered, so the menu still says it after a restart.
     private(set) var available = remembered(UserDefaults.standard.stringArray(forKey: "updateFound"), current: AppVersion.short) {
-        didSet { UserDefaults.standard.set(available.map { [$0.version, $0.page.absoluteString] }, forKey: "updateFound") }
+        didSet {
+            UserDefaults.standard.set(available.map { [$0.version, $0.page.absoluteString] }, forKey: "updateFound")
+            StatusMenu.shared.updateIcon()
+        }
     }
     private(set) var status = ""
 
@@ -49,9 +52,19 @@ import Observation
         }.max { isNewer($1.version, than: $0.version) }
     }
 
+    /// Looks now, and keeps looking while Mac Hub stays open. The timer only asks whether a day has passed.
+    func start() {
+        checkIfDue()
+        Timer.scheduledTimer(withTimeInterval: 1_800, repeats: true) { _ in
+            MainActor.assumeIsolated { UpdateCheck.shared.checkIfDue() }
+        }.tolerance = 300
+    }
+
+    nonisolated static func isDue(last: Date?, now: Date = Date()) -> Bool { last.map { now.timeIntervalSince($0) >= 86_400 } ?? true }
+
     func checkIfDue() {
         guard automatic, !Welcome.shared.isOpen else { return }      // not before the guide has said that it looks
-        if let at = UserDefaults.standard.object(forKey: "updateCheckedAt") as? Date, Date().timeIntervalSince(at) < 86_400 { return }
+        guard Self.isDue(last: UserDefaults.standard.object(forKey: "updateCheckedAt") as? Date) else { return }
         Task { await check() }
     }
 
@@ -74,9 +87,12 @@ import Observation
             }
         } catch {
             status = "Couldn't check for updates"
-            UserDefaults.standard.set(Date().addingTimeInterval(-82_800), forKey: "updateCheckedAt")   // try again in an hour
+            UserDefaults.standard.set(Self.retryMark(), forKey: "updateCheckedAt")
         }
     }
+
+    /// After a failed check: due again in an hour.
+    nonisolated static func retryMark(_ now: Date = Date()) -> Date { now.addingTimeInterval(-82_800) }
 
     func openPage() {
         if let page = available?.page { NSWorkspace.shared.open(page) }

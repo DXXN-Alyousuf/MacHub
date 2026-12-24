@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import MacHub
 
@@ -70,4 +70,23 @@ private func feed(_ items: [(tag: String, page: String, draft: Bool, pre: Bool)]
     #expect(UpdateCheck.remembered(["2.0.0", page], current: "2.0.0") == nil)
     #expect(UpdateCheck.remembered(["2.1.0", "https://example.com/x"], current: "2.0.0") == nil)
     #expect(UpdateCheck.remembered(nil, current: "2.0.0") == nil)
+}
+
+@Test func updatesAreCheckedOnceADayAndAgainAnHourAfterAFailure() {
+    let now = Date()
+    #expect(UpdateCheck.isDue(last: nil, now: now))
+    #expect(!UpdateCheck.isDue(last: now.addingTimeInterval(-86_000), now: now))
+    #expect(UpdateCheck.isDue(last: now.addingTimeInterval(-86_400), now: now))
+    let failed = UpdateCheck.retryMark(now)
+    #expect(!UpdateCheck.isDue(last: failed, now: now.addingTimeInterval(3_000)))
+    #expect(UpdateCheck.isDue(last: failed, now: now.addingTimeInterval(3_600)))
+}
+
+@Test @MainActor func updateDotKeepsTheIconATemplate() throws {
+    let plain = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in true }
+    let icon = StatusMenu.dotted(plain)
+    #expect(icon.isTemplate && icon.size == plain.size)
+    let rep = try #require(icon.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+    func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x * CGFloat(rep.pixelsWide)), y: Int(y * CGFloat(rep.pixelsHigh)))?.alphaComponent ?? -1 }
+    #expect(alpha(0.83, 0.17) == 1 && alpha(0.2, 0.8) == 0)      // a dot at the top right only
 }

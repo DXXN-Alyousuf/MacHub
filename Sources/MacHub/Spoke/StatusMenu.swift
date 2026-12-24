@@ -32,12 +32,35 @@ import SwiftUI
         guard item == nil else { return }
         self.quill = quill
         let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        it.button?.image = Self.icon
-        it.button?.toolTip = "Mac Hub"
         let menu = NSMenu()
         menu.delegate = self
         it.menu = menu
         item = it
+        updateIcon()
+    }
+
+    /// The wheel mark, with a dot while a newer version is out: the message is only on screen for two seconds.
+    func updateIcon() {
+        let update = UpdateCheck.shared.available
+        item?.button?.image = update == nil ? Self.icon : Self.dotted(Self.icon)
+        let text = update.map { "Mac Hub: version \($0.version) is out" } ?? "Mac Hub"
+        item?.button?.toolTip = text
+        item?.button?.setAccessibilityLabel(text)
+    }
+
+    static func dotted(_ icon: NSImage) -> NSImage {
+        let img = NSImage(size: icon.size, flipped: false) { r in
+            icon.draw(in: r)
+            let dot = NSRect(x: r.maxX - 6.5, y: r.maxY - 6.5, width: 6.5, height: 6.5)
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
     }
 
     // Rebuilt on every open, so choices made in Settings apply at once.
