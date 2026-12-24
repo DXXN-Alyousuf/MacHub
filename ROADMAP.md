@@ -6,9 +6,12 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 
 ## Planned
 
-- [ ] **Updates that install themselves.** One click in Mac Hub downloads and installs a new version.
 - [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
+
+## 2.1
+
+- [x] **Updates that install themselves.** One click in the menu or in Settings downloads the new version, checks that it really comes from Mac Hub, replaces the app and opens it again. Your settings and permissions stay. A running dictation, conversion or timer is never cut off.
 
 ## 2.0
 

@@ -63,6 +63,7 @@ final class QuillController: NSObject {
 
     func openSettings() { StatusMenu.shared.showSettings(.dictation) }
     var isRecording: Bool { recording }
+    var isWorking: Bool { recording || busy }
     func toggleDictation() { recording ? end() : begin() }
 
     private func show(_ title: String) { StatusMenu.shared.dictationTitle = title }

@@ -6,7 +6,7 @@
 
 <p align="center">
   One small menu-bar app for file actions, dictation, scrolling screenshots and a cleaner clipboard.<br>
-  Version 2.0 · macOS 14 or later · Apple silicon · Apache-2.0
+  Version 2.1 · macOS 14 or later · Apple silicon · Apache-2.0
 </p>
 
 <p align="center">
@@ -33,12 +33,16 @@
 
 ## Install
 
-1. Download `MacHub-2.0.0.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-2.1.0.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
 Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the first time; Settings → General shows it again.
+
+### Updates
+
+Mac Hub looks for a new version once a day and shows a dot on its menu-bar icon. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click. Coming from 2.0 or older, install the new version by hand once, as above.
 
 If you would rather not run an app that is not notarized, [build it from source](#build-from-source).
 
@@ -101,7 +105,7 @@ Wheels are stored in `~/Library/Application Support/Spoke/wheels.json`, which yo
 
 - No account and no analytics.
 - Audio, text and files stay on your Mac, unless you turn on OpenRouter. The optional AI clean-up talks to Ollama on your own Mac.
-- Mac Hub goes online only to download a speech model or language you choose, and once a day to ask GitHub whether a new version is out. GitHub then sees your internet address, as any website does, and nothing else about you or your Mac. You can turn the check off in Settings → General.
+- Mac Hub goes online only to download a speech model or language you choose, once a day to ask GitHub whether a new version is out, and to download that version when you click Install. GitHub then sees your internet address, as any website does, and nothing else about you or your Mac. You can turn the check off in Settings → General.
 - If you turn on OpenRouter, your recording (for speech) or your text (for tidying) goes to OpenRouter and to the company that runs the model you choose, together with your vocabulary list and, for tidying, your Cleanup notes. Nothing is sent while both boxes are off.
 - A recording that could not be recognised is kept in `~/Library/Application Support/Quill` until you retry it, for a week at most. All other recordings are deleted at once.
 - Dictation history and vocabulary are kept in `~/Library/Application Support/Quill/data.json`.
@@ -117,6 +121,8 @@ swift test     # all tests
 ```
 
 The first build downloads [FluidAudio](https://github.com/FluidInference/FluidAudio), the only dependency. The app is signed ad hoc, so no Apple developer account is needed.
+
+Updates carry a second signature (Ed25519). `Resources/sign-update.swift` makes it, with a secret key that is not in this repository. If you publish your own version, make your own key and change `key` and the download address in `Sources/MacHub/Updater.swift`.
 
 | Folder | Contents |
 |---|---|

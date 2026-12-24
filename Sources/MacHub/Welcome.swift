@@ -187,7 +187,7 @@ struct WelcomeView: View {
                 if guide.progress != nil { row("arrow.down.circle", "Still downloading", "The speech model keeps downloading after you close this window.") }
                 Divider()
                 Toggle("Check for updates automatically", isOn: Bindable(UpdateCheck.shared).automatic)
-                Text("Asks GitHub once a day for the list of versions, and tells you when a new one is out. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
+                Text("Asks GitHub once a day for the list of versions, and tells you when a new one is out. One click then installs it. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Open Settings…") { guide.close(); StatusMenu.shared.showSettings(.general) }
             }

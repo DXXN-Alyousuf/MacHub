@@ -69,10 +69,14 @@ enum ActionRunner {
          part.map { "\(Int(min(max($0, 0), 1) * 100))%" }].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// How many of these run now.
+    @MainActor private(set) static var jobs = 0
+
     /// Runs `work` on each file off the main thread, then shows one summary toast. Work that takes over a second shows how far it is.
     private static func background(_ urls: [URL], work: @escaping (URL) throws -> Int,
                                    done: @escaping (Int, [String]) -> String) {
         Task.detached(priority: .userInitiated) {
+            await MainActor.run { jobs += 1 }
             var made = 0
             var errors: [String] = []
             let state = OSAllocatedUnfairLock(initialState: "")
@@ -93,7 +97,7 @@ enum ActionRunner {
             ticker.cancel()
             let msg = done(made, errors)
             let ok = errors.isEmpty
-            await MainActor.run { Toast.show(msg, ok: ok) }
+            await MainActor.run { jobs -= 1; Toast.show(msg, ok: ok) }
         }
     }
 

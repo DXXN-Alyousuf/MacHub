@@ -18,6 +18,7 @@ import SwiftUI
     }
 
     private var quill: QuillController?
+    var isDictating: Bool { quill?.isWorking == true }
 
     /// The wheel mark, black on transparent, flagged as a template.
     static var icon: NSImage {
@@ -68,7 +69,9 @@ import SwiftUI
         UpdateCheck.shared.checkIfDue()
         menu.removeAllItems()
         if let update = UpdateCheck.shared.available {
-            let item = BlockMenuItem("Update to \(update.version)…") { UpdateCheck.shared.openPage() }
+            let installing = UpdateCheck.shared.installing
+            let item = BlockMenuItem(installing ? "Installing \(update.version)…" : "Install \(update.version) and Restart") { Task { await UpdateCheck.shared.install() } }
+            if installing { item.action = nil }      // grey
             item.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
             menu.addItem(item)
             menu.addItem(.separator())

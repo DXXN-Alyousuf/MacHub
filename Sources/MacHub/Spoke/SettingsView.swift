@@ -551,11 +551,14 @@ struct GeneralPane: View {
                 Toggle("Check for updates automatically", isOn: $updates.automatic)
                 HStack {
                     Button("Check Now") { Task { await updates.check(manual: true) } }
-                    if updates.available != nil { Button("Open Release Page") { updates.openPage() } }
+                    if let update = updates.available {
+                        Button("Install \(update.version) and Restart") { Task { await updates.install() } }.disabled(updates.installing)
+                        Button("Open Release Page") { updates.openPage() }
+                    }
                     Spacer()
                 }
                 if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary) }
-                Text("Asks GitHub once a day for the list of versions, also while Mac Hub stays open. A dot on the menu-bar icon means a new version is out. GitHub sees your internet address, as any website does, and nothing else about you or this Mac. Nothing is installed by itself.")
+                Text("Asks GitHub once a day for the list of versions, also while Mac Hub stays open. A dot on the menu-bar icon means a new version is out. Mac Hub installs it only when you click, and only when it carries Mac Hub's own signature. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

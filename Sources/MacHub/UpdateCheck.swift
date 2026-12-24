@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// Asks GitHub once a day for the release list and says so when a newer version is out. Never downloads or installs.
+/// Asks GitHub once a day for the release list and says so when a newer version is out. It installs one only after a click.
 @MainActor @Observable final class UpdateCheck {
     static let shared = UpdateCheck()
 
@@ -15,6 +15,7 @@ import Observation
         }
     }
     private(set) var status = ""
+    private(set) var installing = false
 
     var automatic: Bool = UserDefaults.standard.object(forKey: "updateCheck") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automatic, forKey: "updateCheck") }
@@ -54,6 +55,8 @@ import Observation
 
     /// Looks now, and keeps looking while Mac Hub stays open. The timer only asks whether a day has passed.
     func start() {
+        if UserDefaults.standard.string(forKey: "updateInstalled") == AppVersion.short { Toast.show("Mac Hub \(AppVersion.short) is installed") }
+        UserDefaults.standard.removeObject(forKey: "updateInstalled")
         checkIfDue()
         Timer.scheduledTimer(withTimeInterval: 1_800, repeats: true) { _ in
             MainActor.assumeIsolated { UpdateCheck.shared.checkIfDue() }
@@ -93,6 +96,45 @@ import Observation
 
     /// After a failed check: due again in an hour.
     nonisolated static func retryMark(_ now: Date = Date()) -> Date { now.addingTimeInterval(-82_800) }
+
+    /// The one click: downloads the new version, swaps it in and restarts.
+    func install() async {
+        guard !installing, let version = available?.version else { return }
+        let app = Bundle.main.bundleURL
+        if let obstacle = Updater.obstacle(at: app) { openPage(); return say(obstacle, ok: false) }
+        if let work = Self.unfinished { return say("\(work). Then update", ok: false) }
+        installing = true
+        defer { installing = false }
+        status = "Downloading version \(version)…"
+        Toast.show("Downloading Mac Hub \(version)…", working: true)
+        do {
+            // On the same disk as the app, so the swap is a rename and not a copy.
+            let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let new = try await Updater.fetch(version, into: folder)
+            if let work = Self.unfinished { say("Version \(version) is ready. \(work)", ok: true) }      // started during the download
+            while Self.unfinished != nil { try await Task.sleep(for: .seconds(1)) }
+            _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
+            UserDefaults.standard.set(version, forKey: "updateInstalled")
+            status = "Restarting…"
+            try Updater.restart(app)
+        } catch { say("Not updated: \(error.localizedDescription)", ok: false) }
+    }
+
+    /// What a restart would cut off, or nil.
+    static var unfinished: String? {
+        if StatusMenu.shared.isDictating { return "Finish the dictation" }
+        if ScrollShot.shared.capturing { return "Finish the capture" }
+        if AutoClicker.shared.isRunning { return "Stop the auto clicker" }
+        if ActionRunner.jobs > 0 { return "Wait for the files" }
+        if Tools.hasTimer { return "Wait for the timer or cancel it" }
+        return Tools.awakeOn ? "Turn off Keep Awake" : nil
+    }
+
+    private func say(_ text: String, ok: Bool) {
+        status = text
+        Toast.show(text, ok: ok)
+    }
 
     func openPage() {
         if let page = available?.page { NSWorkspace.shared.open(page) }

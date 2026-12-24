@@ -6,9 +6,10 @@ import IOKit.pwr_mgt
 /// Nothing here runs in the background unless the user started it (timer, keep awake, mirror).
 enum Tools {
     private static var awakeID: UInt32 = 0
-    private static var awakeOn = false
+    private(set) static var awakeOn = false
     /// Running timers by length in minutes, so a Pomodoro and a 5-minute timer can run side by side.
     private static var timers: [Double: Timer] = [:]
+    static var hasTimer: Bool { !timers.isEmpty }
     private static var sampler: NSColorSampler?
     private static var calculator: CalculatorPanel?
     private static var mirror: MirrorPanel?
