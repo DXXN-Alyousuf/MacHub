@@ -274,6 +274,8 @@ final class ShelfDragAllView: NSView, NSDraggingSource {
         bounds.contains(convert(point, from: superview)) ? self : nil
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// The shelf moves by its background; without this the button counts as background and the drag moves the shelf.
+    override var mouseDownCanMoveWindow: Bool { false }
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseDragged(with event: NSEvent) {
@@ -390,7 +392,10 @@ final class ShelfContentView: NSVisualEffectView, NSTableViewDataSource, NSTable
         empty.alignment = .center
 
         dragAll.urls = { [weak self] in self?.store.items ?? [] }
-        dragAll.onSession = { [weak self] on in self?.draggingOut = on }
+        dragAll.onSession = { [weak self] on in
+            self?.draggingOut = on
+            if !on { self?.updateCollapse() }
+        }
 
         [title, count, mode, clearButton, closeButton, scroll, empty, dragAll].forEach(addSubview)
         registerForDraggedTypes([.fileURL])
@@ -523,7 +528,7 @@ final class ShelfContentView: NSVisualEffectView, NSTableViewDataSource, NSTable
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                    proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
-        if info.draggingSource is NSTableView { return [] }
+        if info.draggingSource is NSTableView || info.draggingSource is ShelfDragAllView { return [] }
         tableView.setDropRow(-1, dropOperation: .on)
         targeted = true
         return .copy

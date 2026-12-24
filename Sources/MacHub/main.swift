@@ -260,5 +260,5 @@ if args.count == 3, args[1] == "--speech-helper" {
         }
         defaults.set(true, forKey: "migratedDefaults")
     }
-    SpokeApp.main()
+    MainActor.assumeIsolated { AppDelegate.main() }
 }

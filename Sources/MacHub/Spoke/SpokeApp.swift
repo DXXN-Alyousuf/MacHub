@@ -1,14 +1,4 @@
-import SwiftUI
 import AppKit
-
-struct SpokeApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-
-    // The menu bar item and the Settings window are AppKit (see StatusMenu); SwiftUI only needs a scene to exist.
-    var body: some Scene {
-        Settings { EmptyView() }
-    }
-}
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     static var shared: AppDelegate?
@@ -17,9 +7,37 @@ struct SpokeApp: App {
     private var finderHotKeyID: UInt32?
     private lazy var quill = QuillController()
 
-    override init() {
-        super.init()
-        AppDelegate.shared = self
+    /// Plain AppKit: a SwiftUI `App` needs a scene, and its placeholder opened an empty Settings window at every start.
+    static func main() {
+        let delegate = AppDelegate()
+        shared = delegate
+        NSApplication.shared.delegate = delegate
+        NSApp.mainMenu = mainMenu()
+        NSApp.run()
+    }
+
+    /// Never on screen (Mac Hub lives in the menu bar), but it is what makes ⌘C, ⌘V and ⌘W work in the app's windows.
+    static func mainMenu() -> NSMenu {
+        let app = NSMenu(), edit = NSMenu(title: "Edit"), window = NSMenu(title: "Window")
+        let settings = BlockMenuItem("Settings…") { StatusMenu.shared.showSettings() }
+        settings.keyEquivalent = ","
+        app.addItem(settings)
+        app.addItem(withTitle: "Quit Mac Hub", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
+        let bar = NSMenu()
+        for menu in [app, edit, window] {
+            let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            bar.addItem(item)
+        }
+        return bar
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
