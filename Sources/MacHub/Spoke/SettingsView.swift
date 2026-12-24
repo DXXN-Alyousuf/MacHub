@@ -170,7 +170,7 @@ struct WheelPreview: View {
             WheelRoot(state: state)
                 .environment(\.colorScheme, .dark)
                 .scaleEffect(k)
-                .frame(width: layout.width * k, height: layout.height * k)
+                .frame(width: layout.radius * 2 * k, height: layout.radius * 2 * k)
             Spacer()
         }
         .padding(.vertical, 10)

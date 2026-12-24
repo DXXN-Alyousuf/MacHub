@@ -53,7 +53,7 @@ final class WheelDropView: NSView {
         case .wheel:
             controller?.state.shelfHot = false
             let i = index(p)
-            controller?.state.hovered = i
+            if controller?.state.hovered != i { controller?.state.hovered = i }
             return i == nil ? [] : operation(s)
         default:
             controller?.state.shelfHot = false
@@ -84,12 +84,17 @@ final class WheelDropView: NSView {
         return true
     }
 
-    override func mouseMoved(with e: NSEvent) { controller?.state.hovered = index(convert(e.locationInWindow, from: nil)) }
-    override func mouseExited(with e: NSEvent) { controller?.state.hovered = nil }
+    override func mouseMoved(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil), i = index(p), hub = region(p) == .hub
+        // Only real changes, so the wheel isn't redrawn for every pixel.
+        if controller?.state.hovered != i { controller?.state.hovered = i }
+        if controller?.state.overHub != hub { controller?.state.overHub = hub }
+    }
+    override func mouseExited(with e: NSEvent) { controller?.state.hovered = nil; controller?.state.overHub = false }
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
         if let i = index(p) { controller?.run(i, urls: controller?.urls ?? []) }
-        else if region(p) == .pager { controller?.cycle() }
+        else if region(p) == .hub, (controller?.state.names.count ?? 0) > 1 { controller?.cycle() }
         else { controller?.hide() }
     }
 }
@@ -125,10 +130,12 @@ final class WheelController {
         self.current = 0
         self.mode = mode
         self.anchor = point
+        if !isVisible { state.open = false }
         state.names = wheels.map(\.name)
         state.fileCount = urls.count
         state.dragging = mode == .drag
         apply(wheels[0])
+        DispatchQueue.main.async { [state] in state.open = true }      // after the first frame, so the tiles spring out
         registerKeys()
     }
 
@@ -138,7 +145,7 @@ final class WheelController {
         state.hovered = nil
         state.shelfHot = false
         let layout = state.layout
-        let size = NSSize(width: layout.width, height: layout.height)
+        let size = NSSize(width: layout.radius * 2, height: layout.radius * 2)
         let p = panel ?? makePanel()
         panel = p
         var origin = NSPoint(x: anchor.x - layout.center.x, y: anchor.y - layout.center.y)
@@ -163,7 +170,7 @@ final class WheelController {
         p.hasShadow = false
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
-        p.appearance = NSAppearance(named: .darkAqua)     // Orbs-style dark wheel
+        p.appearance = NSAppearance(named: .darkAqua)
         let drop = WheelDropView(frame: .zero)
         drop.controller = self
         let host = NSHostingView(rootView: WheelRoot(state: state))
@@ -179,7 +186,9 @@ final class WheelController {
         panel?.orderOut(nil)
         unregisterKeys()
         state.hovered = nil
+        state.overHub = false
         state.shelfHot = false
+        state.open = false
         // Free the window + SwiftUI hierarchy shortly after use, so idle memory stays low.
         teardown?.cancel()
         let work = DispatchWorkItem { [weak self] in

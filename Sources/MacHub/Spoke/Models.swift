@@ -72,6 +72,24 @@ struct Wedge: Codable, Identifiable, Equatable {
 
     var signature: String { "\(type)|\(title ?? "")|\((params ?? [:]).sorted { $0.key < $1.key })" }
 
+    private static let appIcons = NSCache<NSString, NSImage>()
+
+    /// An app's icon as one small, ordinary picture. The original is large, and an HDR one makes the whole wheel HDR.
+    static func appIcon(_ url: URL) -> NSImage {
+        if let known = appIcons.object(forKey: url.path as NSString) { return known }
+        let icon = NSWorkspace.shared.icon(forFile: url.path), side = 128
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return icon }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        icon.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let flat = context.makeImage() else { return icon }
+        let image = NSImage(cgImage: flat, size: NSSize(width: side / 2, height: side / 2))
+        appIcons.setObject(image, forKey: url.path as NSString)
+        return image
+    }
+
     var display: Display {
         var t = title, i = icon
         var tint: Color = .accentColor
@@ -97,7 +115,7 @@ struct Wedge: Codable, Identifiable, Equatable {
             let url = Wedge.appURL(app)
             t = t ?? (url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "App")
             i = i ?? "app.dashed"
-            if let url { image = NSWorkspace.shared.icon(forFile: url.path) }
+            if let url { image = Wedge.appIcon(url) }
             tint = .orange
         case "builtin":
             let name = params?["name"] ?? ""
@@ -109,7 +127,7 @@ struct Wedge: Codable, Identifiable, Equatable {
             let url = Wedge.appURL(params?["app"] ?? "")
             t = t ?? (url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "App")
             i = i ?? "app.dashed"
-            if let url { image = NSWorkspace.shared.icon(forFile: url.path) }
+            if let url { image = Wedge.appIcon(url) }
             tint = .orange
         case "shell":
             t = t ?? "Shell"

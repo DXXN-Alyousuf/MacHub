@@ -236,12 +236,12 @@ if args.contains("--hotkeys") {
         state.currentIndex = idx
         state.fileCount = urls.count
         state.dragging = args.contains("--dragging")
+        if let h = args.firstIndex(of: "--hover"), args.count > h + 1 { state.hovered = Int(args[h + 1]) }
         ShelfStore.shared.items = [finder]
-        let view = WheelRoot(state: state).background(Color(white: 0.35))
+        let view = WheelRoot(state: state).background(Color(white: 0.35)).environment(\.colorScheme, .dark)
         let r = ImageRenderer(content: view)
         r.scale = 2
-        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
+        if let img = r.cgImage, let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) {
             try? png.write(to: URL(fileURLWithPath: args[i + 1]))
         }
         exit(0)

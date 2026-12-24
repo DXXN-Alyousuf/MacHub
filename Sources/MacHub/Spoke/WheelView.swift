@@ -8,6 +8,10 @@ final class WheelState {
     var currentIndex = 0
     var fileCount = 0
     var shelfHot = false
+    /// The pointer is on the middle, where a click goes to the next wheel.
+    var overHub = false
+    /// False for the instant before the wheel opens, so the tiles can spring out.
+    var open = true
     /// True while the wheel was opened by a file drag, so the shelf is a visible drop target even when empty.
     var dragging = false
     var hovered: Int? {
@@ -21,96 +25,68 @@ final class WheelState {
     var layout: WheelLayout {
         // The shelf arc is a drop target, so it only exists while files are being dragged. The shelf window itself
         // is Dropshelf-style (screen edge); this arc is just a shortcut to it from the wheel.
-        WheelLayout(g: WheelGeometry(ringCounts: wheel.rings.map(\.count)),
-                    shelfOn: ConfigStore.shared.shelfOn && dragging,
-                    pagerOn: names.count > 1)
+        WheelLayout(g: WheelGeometry(count: wheel.allWedges.count), shelfOn: ConfigStore.shared.shelfOn && dragging)
     }
 }
 
-/// Concentric rings: ring 0 is the centre, later rings wrap around it.
+/// Rounded tiles on one circle. Drawing, clicks and drops all use these positions.
 struct WheelGeometry {
-    let ringCounts: [Int]
-    var scale: CGFloat { CGFloat(ConfigStore.shared.scale) }
-    var hole: CGFloat { 30 * scale }
-    var band: CGFloat { 48 * scale }
-    /// A ring is a fixed-width band. Its inner radius grows with the wedge count so every wedge's arc
-    /// fits its icon and label, which keeps wheels compact (no thick rings, no stacking).
-    var edges: [(inner: CGFloat, outer: CGFloat)] {
-        let minArc = 56 * scale
-        let width = 52 * scale
-        var r0 = hole
-        var out: [(inner: CGFloat, outer: CGFloat)] = []
-        for n in ringCounts {
-            let needMid = CGFloat(n) * minArc / (2 * .pi)
-            let inner = max(r0, needMid - width / 2)
-            out.append((inner: inner, outer: inner + width))
-            r0 = inner + width
-        }
-        return out
+    let count: Int
+    var scale = CGFloat(ConfigStore.shared.scale)
+
+    var tile: CGFloat { 46 * scale }
+    var corner: CGFloat { 14 * scale }
+    /// From the middle of the wheel to the middle of a tile. Grows with the count, so neighbours never touch.
+    var radius: CGFloat { max(78 * scale, count < 2 ? 0 : 57 * scale / (2 * sin(.pi / CGFloat(count)))) }
+    var outer: CGFloat { radius + tile / 2 + 4 }
+    var hub: CGFloat { 42 * scale }
+
+    /// The middle of tile `i`, from the middle of the wheel (y down). 0 is at the top, then clockwise.
+    func position(_ i: Int) -> CGPoint {
+        let a = 2 * CGFloat.pi * CGFloat(i) / CGFloat(max(count, 1))
+        return CGPoint(x: radius * sin(a), y: -radius * cos(a))
     }
-    var centerRadius: CGFloat { edges.first?.inner ?? hole }
-    var outer: CGFloat { edges.last?.outer ?? (hole + band) }
 
-    func bounds(ring: Int) -> (inner: CGFloat, outer: CGFloat) { edges[ring] }
-    func step(ring: Int) -> Double { 360.0 / Double(max(ringCounts[ring], 1)) }
-    func offset(ring: Int) -> Int { ringCounts.prefix(ring).reduce(0, +) }
-
-    /// Global wedge index at a point relative to the centre (y up). Generous: anything inside the
-    /// outer edge (except the tiny centre) picks the nearest wedge, so drops don't fall into gaps.
+    /// The tile for a point relative to the middle (y up). Generous: anything between the middle and the outer edge
+    /// picks the nearest tile, so drops don't fall into gaps.
     func index(dx: CGFloat, dy: CGFloat) -> Int? {
         let r = hypot(dx, dy)
-        let e = edges
-        guard !ringCounts.isEmpty, r >= centerRadius * 0.4, r <= outer + 4 else { return nil }
-        let ring = e.firstIndex { r < $0.outer } ?? ringCounts.count - 1
-        let n = ringCounts[ring]
-        guard n > 0 else { return nil }
-        var deg = atan2(Double(dx), Double(dy)) * 180 / .pi      // 0 = top, clockwise
-        if deg < 0 { deg += 360 }
-        let st = step(ring: ring)
-        return offset(ring: ring) + Int((deg + st / 2) / st) % n
+        guard count > 0, r >= hub, r <= outer else { return nil }
+        let turns = atan2(dx, dy) / (2 * .pi)      // 0 = top, clockwise
+        return Int(((turns + 1) * CGFloat(count)).rounded()) % count
     }
 }
 
-/// The wheel sits in the middle. The shelf bends around its top, the wheel switcher around its bottom.
+/// The wheel sits in the middle. The shelf bends around its top while files are dragged.
 struct WheelLayout {
-    enum Region { case wheel, shelf, pager, none }
+    enum Region { case wheel, hub, shelf, none }
 
     let g: WheelGeometry
     let shelfOn: Bool
-    let pagerOn: Bool
-    let gap: CGFloat = 6
-    let band: CGFloat = 38
     let shelfHalfSpan = 66.0       // degrees either side of the top
-    let pagerHalfSpan = 66.0       // degrees either side of the bottom
+    static let labelHeight: CGFloat = 24
 
-    var ringInner: CGFloat { g.outer + gap }
-    var ringOuter: CGFloat { ringInner + ((shelfOn || pagerOn) ? band : 0) }
-    var radius: CGFloat { ringOuter + 4 }
-    var width: CGFloat { radius * 2 }
-    var height: CGFloat { radius * 2 }
+    var ringInner: CGFloat { g.outer + 6 }
+    var ringOuter: CGFloat { ringInner + 38 }
+    /// Leaves room for the label that pops up beside a tile.
+    var radius: CGFloat { shelfOn ? ringOuter + 4 : g.outer + Self.labelHeight + 8 }
     var center: CGPoint { CGPoint(x: radius, y: radius) }
-    var shelfMid: CGFloat { ringInner + band / 2 }
+    var shelfMid: CGFloat { (ringInner + ringOuter) / 2 }
 
     func region(dx: CGFloat, dy: CGFloat) -> Region {
         let r = hypot(dx, dy)
-        if r <= g.outer + 4 { return .wheel }
-        guard r >= ringInner, r <= ringOuter else { return .none }
-        let deg = abs(atan2(Double(dx), Double(dy)) * 180 / .pi)     // 0 = top, 180 = bottom
-        if shelfOn, deg <= shelfHalfSpan { return .shelf }
-        if pagerOn, deg >= 180 - pagerHalfSpan { return .pager }
-        return .none
+        if r < g.hub { return .hub }
+        if r <= g.outer { return .wheel }
+        guard shelfOn, r >= ringInner, r <= ringOuter else { return .none }
+        return abs(atan2(Double(dx), Double(dy)) * 180 / .pi) <= shelfHalfSpan ? .shelf : .none
     }
-}
 
-struct SectorShape: Shape {
-    let index: Int, count: Int
-    let inner: CGFloat, outer: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let step = 360.0 / Double(count)
-        let mid = -90 + Double(index) * step
-        let gap = count > 1 ? 1.2 : 0
-        return arc(in: rect, from: mid - step / 2 + gap, to: mid + step / 2 - gap, inner: inner, outer: outer)
+    /// Where the label of tile `i` goes: above it in the top half and below it in the bottom half, never cut off at the
+    /// sides. While the shelf arc is there, labels in the top half go below their tile instead.
+    func labelPosition(_ i: Int, width: CGFloat) -> CGPoint {
+        let p = g.position(i), up = p.y <= 1 && !shelfOn
+        let limit = max(0, radius - width / 2 - 2)
+        return CGPoint(x: min(max(p.x, -limit), limit), y: p.y + (up ? -1 : 1) * (g.tile * 0.54 + 4 + Self.labelHeight / 2))
     }
 }
 
@@ -118,181 +94,136 @@ struct SectorShape: Shape {
 struct ArcBand: Shape {
     let from: Double, to: Double
     let inner: CGFloat, outer: CGFloat
-    func path(in rect: CGRect) -> Path { arc(in: rect, from: from, to: to, inner: inner, outer: outer) }
-}
 
-private func arc(in rect: CGRect, from: Double, to: Double, inner: CGFloat, outer: CGFloat) -> Path {
-    let c = CGPoint(x: rect.midX, y: rect.midY)
-    var p = Path()
-    p.addArc(center: c, radius: outer, startAngle: .degrees(from), endAngle: .degrees(to), clockwise: false)
-    p.addArc(center: c, radius: inner, startAngle: .degrees(to), endAngle: .degrees(from), clockwise: true)
-    p.closeSubpath()
-    return p
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        var p = Path()
+        p.addArc(center: c, radius: outer, startAngle: .degrees(from), endAngle: .degrees(to), clockwise: false)
+        p.addArc(center: c, radius: inner, startAngle: .degrees(to), endAngle: .degrees(from), clockwise: true)
+        p.closeSubpath()
+        return p
+    }
 }
 
 extension View {
-    /// Cheap, steady system material (plain `Material`, not Liquid Glass, so dozens of pieces never flicker).
+    /// Dark glass: the system material (plain `Material`, not Liquid Glass, so dozens of pieces never flicker),
+    /// darkened so white icons read on any wallpaper.
     func plate<S: Shape>(_ shape: S, tint: Color? = nil) -> some View {
-        self.background(shape.fill(.regularMaterial))
-            .overlay(shape.fill((tint ?? .clear).opacity(0.55)))
-            .overlay(shape.stroke(.white.opacity(0.14), lineWidth: 0.5))
-    }
-
-    /// System material everywhere; Liquid Glass on macOS 26+ (used for the single floating shelf panel).
-    @ViewBuilder func surface<S: Shape>(_ shape: S, tint: Color? = nil) -> some View {
-        if #available(macOS 26, *) {
-            self.glassEffect(tint.map { Glass.regular.tint($0) } ?? Glass.regular, in: shape)
-        } else {
-            self.plate(shape, tint: tint)
+        self.background {
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(tint ?? Color.black.opacity(0.42)))
+                .overlay(shape.stroke(.white.opacity(tint == nil ? 0.16 : 0.4), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
         }
     }
 }
 
 struct WheelRoot: View {
     var state: WheelState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        let l = state.layout
+        let l = state.layout, all = state.wheel.allWedges
         ZStack {
             if l.shelfOn { ShelfArc(state: state, layout: l) }
-            if l.pagerOn { PagerArc(state: state, layout: l) }
-            WheelView(state: state)
+            WheelHub(state: state).opacity(state.open ? 1 : 0)
+            ForEach(Array(all.enumerated()), id: \.offset) { i, wedge in
+                let p = l.g.position(i), out: CGFloat = state.open || reduceMotion ? 1 : 0.7
+                WheelTile(wedge: wedge, hot: state.hovered == i, g: l.g)
+                    .scaleEffect(out)
+                    .opacity(state.open ? 1 : 0)
+                    .offset(x: p.x * out, y: p.y * out)
+            }
+            if let i = state.hovered, all.indices.contains(i) { label(all[i].display.title, i, l) }
         }
-        .frame(width: l.width, height: l.height)
+        .frame(width: l.radius * 2, height: l.radius * 2)
+        .animation(reduceMotion ? nil : .spring(duration: 0.16, bounce: 0.3), value: state.hovered)
+        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.25), value: state.open)
+    }
+
+    private func label(_ title: String, _ i: Int, _ l: WheelLayout) -> some View {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let key = i < 9 ? "⌥\(i + 1)" : ""
+        let text = (title as NSString).size(withAttributes: [.font: font]).width + (key as NSString).size(withAttributes: [.font: font]).width
+        let width = min(ceil(text) + (key.isEmpty ? 22 : 28), l.radius * 2 - 4)
+        let p = l.labelPosition(i, width: width)
+        return HStack(spacing: 6) {
+            Text(title).foregroundStyle(.white)
+            if !key.isEmpty { Text(key).foregroundStyle(.white.opacity(0.55)) }
+        }
+        .font(Font(font)).lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(width: width, height: WheelLayout.labelHeight)
+        .plate(Capsule(), tint: Color(white: 0.1).opacity(0.92))
+        .offset(x: p.x, y: p.y)
+        .transition(.opacity)
+        .id(i)      // a new label fades in, instead of one label sliding across the wheel
+        .accessibilityHidden(true)
     }
 }
 
-struct WheelView: View {
-    var state: WheelState
+/// One rounded tile: an icon, an app's own icon, or the name of a file format.
+struct WheelTile: View {
+    let wedge: Wedge
+    let hot: Bool
+    let g: WheelGeometry
+
+    /// PNG, JPEG and HEIC, or two timers, would all have the same picture.
+    private var shortName: String? {
+        guard wedge.icon == nil else { return nil }
+        if wedge.type == "builtin", wedge.params?["name"] == "timer" { return "\(wedge.params?["minutes"] ?? "5")m" }
+        return wedge.type == "format" && wedge.display.title.count <= 5 ? wedge.display.title : nil
+    }
 
     var body: some View {
-        let rings = state.wheel.rings
-        let g = WheelGeometry(ringCounts: rings.map(\.count))
-        let canvas = (g.outer + 6) * 2
+        let d = wedge.display
         ZStack {
-            // Orbs-style: one soft ring track, round bubbles on it, a hub in the middle.
-            Color.clear.frame(width: canvas, height: canvas)
-                .plate(ArcBand(from: -90, to: 269.99, inner: g.centerRadius, outer: g.outer))
-            ForEach(Array(rings.enumerated()), id: \.offset) { r, wedges in
-                let b = g.bounds(ring: r)
-                let base = g.offset(ring: r)
-                let n = wedges.count
-                let mid = (b.inner + b.outer) / 2
-                let dia = max(30, min(b.outer - b.inner - 4, 2 * .pi * mid / CGFloat(max(n, 1)) - 5))
-                ForEach(Array(wedges.enumerated()), id: \.offset) { i, w in
-                    let d = w.display
-                    let hot = state.hovered == base + i
-                    let a = (-90 + Double(i) * g.step(ring: r)) * .pi / 180
-                    ZStack {
-                        Circle().fill(hot ? AnyShapeStyle(d.color) : AnyShapeStyle(.thinMaterial))
-                        Circle().strokeBorder(.white.opacity(hot ? 0.55 : 0.16), lineWidth: 0.7)
-                        VStack(spacing: 1) {
-                            if let img = d.image {
-                                Image(nsImage: img).resizable().frame(width: 22, height: 22)
-                            } else {
-                                Image(systemName: d.icon).font(.system(size: 15, weight: .medium))
-                                    .symbolRenderingMode(.hierarchical)
-                            }
-                            if dia >= 44 {
-                                Text(d.title).font(.system(size: 8.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.5)
-                                    .frame(width: dia - 14)
-                            }
-                        }
-                        .foregroundStyle(hot ? Color.white : Color.primary)
-                    }
-                    .frame(width: dia, height: dia)
-                    .overlay(alignment: .topTrailing) {
-                        if base + i < 9 {
-                            Text("\(base + i + 1)")
-                                .font(.system(size: 7.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .frame(width: 12, height: 12)
-                                .background(Circle().fill(.black.opacity(0.4)))
-                                .offset(x: 1, y: -1)
-                        }
-                    }
-                    .scaleEffect(hot ? 1.12 : 1)
-                    .shadow(color: hot ? d.color.opacity(0.55) : .clear, radius: 7)
-                    .animation(.easeOut(duration: 0.1), value: hot)
-                    .offset(x: mid * cos(a), y: mid * sin(a))
-                }
-            }
-            // Hub: what you are pointing at, else the wheel's name, and which wheel of how many.
-            ZStack {
-                Circle().fill(.thinMaterial).frame(width: g.centerRadius * 2 - 8, height: g.centerRadius * 2 - 8)
-                Circle().strokeBorder(.white.opacity(0.16), lineWidth: 0.7)
-                    .frame(width: g.centerRadius * 2 - 8, height: g.centerRadius * 2 - 8)
-                VStack(spacing: 2) {
-                    let all = state.wheel.allWedges
-                    let hovered = state.hovered.flatMap { all.indices.contains($0) ? all[$0].display.title : nil }
-                    Text(hovered ?? state.wheel.name).font(.system(size: 10, weight: .semibold)).lineLimit(2)
-                        .minimumScaleFactor(0.6).multilineTextAlignment(.center)
-                    if state.fileCount > 0 {
-                        Text("\(state.fileCount) file\(state.fileCount == 1 ? "" : "s")")
-                            .font(.system(size: 8.5)).foregroundStyle(.secondary)
-                    } else if state.names.count > 1 {
-                        Text("\u{2039}  \(state.currentIndex + 1) / \(state.names.count)  \u{203A}")
-                            .font(.system(size: 8.5)).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: g.centerRadius * 1.5)
+            if let image = d.image {
+                Image(nsImage: image).resizable().frame(width: g.tile * 0.7, height: g.tile * 0.7)
+            } else if let name = shortName {
+                Text(name).font(.system(size: g.tile * 0.27, weight: .bold, design: .rounded)).minimumScaleFactor(0.7).lineLimit(1)
+                    .padding(.horizontal, 3)
+            } else {
+                Image(systemName: d.icon).font(.system(size: g.tile * 0.41, weight: .medium))
             }
         }
-        .frame(width: canvas, height: canvas)
+        .foregroundStyle(.white)
+        .frame(width: g.tile, height: g.tile)
+        .plate(RoundedRectangle(cornerRadius: g.corner, style: .continuous), tint: hot ? .accentColor : nil)
+        .scaleEffect(hot ? 1.08 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(d.title)
     }
 }
 
-/// The wheel switcher: each name is written along the bottom curve, letter by letter, following the circle.
-/// Click it (or press ⌘1…, or tap the trigger) to switch.
-struct PagerArc: View {
+/// The open middle: the wheel's name, how many files, and a dot for every wheel you can switch to.
+struct WheelHub: View {
     var state: WheelState
-    let layout: WheelLayout
-
-    private static func charWidth(_ c: Character, size: CGFloat) -> CGFloat {
-        (String(c) as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: .semibold)]).width
-    }
 
     var body: some View {
-        let l = layout
-        let canvas = l.radius * 2
-        let rp = l.shelfMid
-        let labels = state.names.enumerated().map { "⌘\($0.offset + 1) \($0.element)" }
-        let pad: CGFloat = 9, gap: CGFloat = 6
-        // Natural widths at 10 pt, shrunk uniformly if the labels would not fit the arc.
-        let natural = labels.map { $0.reduce(CGFloat(0)) { $0 + Self.charWidth($1, size: 10) } + pad * 2 }
-        let naturalTotal = natural.reduce(0, +) + gap * CGFloat(max(labels.count - 1, 0))
-        let arcLength = rp * CGFloat(2 * l.pagerHalfSpan * .pi / 180) - 8
-        let f = min(1, arcLength / max(naturalTotal, 1))
-        let size = 10 * f
-        let widths = natural.map { $0 * f }
-        let total = naturalTotal * f
-        // SwiftUI degrees at arc length s from the bottom centre; left → right = decreasing angle.
-        let theta: (CGFloat) -> Double = { 90 - Double($0 / rp) * 180 / .pi }
-        ZStack {
-            Color.clear.frame(width: canvas, height: canvas)
-                .plate(ArcBand(from: 90 - l.pagerHalfSpan, to: 90 + l.pagerHalfSpan, inner: l.ringInner, outer: l.ringOuter))
-            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                let start = -total / 2 + widths.prefix(i).reduce(0, +) + gap * f * CGFloat(i)
-                let on = i == state.currentIndex
-                if on {
-                    Color.clear.frame(width: canvas, height: canvas)
-                        .background(ArcBand(from: theta(start + widths[i]), to: theta(start),
-                                            inner: l.ringInner + 4, outer: l.ringOuter - 4).fill(Color.accentColor))
-                }
-                let chars = Array(label)
-                let cw = chars.map { Self.charWidth($0, size: size) }
-                ForEach(Array(chars.enumerated()), id: \.offset) { k, ch in
-                    let s = start + pad * f + cw.prefix(k).reduce(0, +) + cw[k] / 2
-                    let th = theta(s)
-                    let a = th * .pi / 180
-                    Text(String(ch))
-                        .font(.system(size: size, weight: .semibold))
-                        .foregroundStyle(on ? Color.white : Color.secondary)
-                        .rotationEffect(.degrees(th - 90))
-                        .offset(x: rp * cos(a), y: rp * sin(a))
+        let g = state.layout.g, count = state.names.count
+        let next = state.overHub && count > 1 ? state.names[(state.currentIndex + 1) % count] : nil
+        VStack(spacing: 4) {
+            Text(next.map { "\($0) ›" } ?? state.wheel.name).font(.system(size: 11 * g.scale, weight: .semibold))
+                .foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+            if state.fileCount > 0 {
+                Text("\(state.fileCount) file\(state.fileCount == 1 ? "" : "s")")
+                    .font(.system(size: 9 * g.scale)).foregroundStyle(.white.opacity(0.7))
+            }
+            if count > 9 {
+                Text("\(state.currentIndex + 1) / \(count)").font(.system(size: 9 * g.scale)).foregroundStyle(.white.opacity(0.7))
+            } else if count > 1 {
+                HStack(spacing: 4) {
+                    ForEach(0..<count, id: \.self) { i in
+                        Circle().fill(.white.opacity(i == state.currentIndex ? 1 : 0.35)).frame(width: 4.5, height: 4.5)
+                    }
                 }
             }
         }
-        .frame(width: canvas, height: canvas)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .frame(maxWidth: g.hub * 2)
+        .fixedSize(horizontal: false, vertical: true)
+        .plate(RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 }
 
