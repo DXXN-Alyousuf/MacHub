@@ -33,9 +33,6 @@ final class QuillController: NSObject {
     private let prefs = Prefs.shared
 
     func start() {
-        if !AXIsProcessTrusted() {
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        }
         Self.dropOldRecording()
         registerHotKey()
         recorder.onLevel = { Overlay.shared.levels = $0 }
@@ -48,10 +45,6 @@ final class QuillController: NSObject {
         SettingsWindow.shared.onSpeechModel = { [weak self] in Task { await self?.prepare() } }
         if CommandLine.arguments.contains("--demo") {
             Overlay.shared.show(text: "Can we move the design review to Thursday at 3?", live: true, controls: .both, hideAfter: 20)
-        }
-        if !UserDefaults.standard.bool(forKey: "launched") {
-            UserDefaults.standard.set(true, forKey: "launched")
-            openSettings()
         }
     }
 

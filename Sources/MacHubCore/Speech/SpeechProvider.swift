@@ -87,6 +87,14 @@ extension SpeechModel {
         case .apple: AppleSpeechProvider()
         }
     }
+
+    /// Downloads whatever is missing and loads it once, so the first dictation doesn't have to.
+    @MainActor public func install(language: String?, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
+        if engine == .apple { try await AppleSpeechProvider.install(language == "auto" ? nil : language, progress: progress) }
+        let provider = makeProvider()
+        provider.onProgress = progress
+        try await provider.prepare(model: self, download: true)
+    }
 }
 
 public enum SpeechError: LocalizedError, Sendable {

@@ -517,13 +517,9 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         prefs.speechModel = model.id
         status.stringValue = "Downloading \(model.name) (\(model.sizeLabel))…"
         Task {
-            let provider = model.makeProvider()
-            provider.onProgress = { value in self.status.stringValue = "Downloading \(model.name): \(Int(value * 100))%" }
+            let name = model.engine == .apple ? language.titleOfSelectedItem ?? model.name : model.name
             do {
-                if model.engine == .apple {
-                    try await AppleSpeechProvider.install(prefs.language) { self.status.stringValue = "Downloading \(self.language.titleOfSelectedItem ?? ""): \(Int($0 * 100))%" }
-                }
-                try await provider.prepare(model: model, download: true)
+                try await model.install(language: prefs.language) { self.status.stringValue = "Downloading \(name): \(Int($0 * 100))%" }
                 status.stringValue = "\(model.name) is installed."
                 onSpeechModel?()
             } catch { status.stringValue = "Download failed: \(error.localizedDescription)" }

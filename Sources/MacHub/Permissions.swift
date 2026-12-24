@@ -30,8 +30,8 @@ enum Permission: String, CaseIterable, Identifiable {
     }
     var purpose: String {
         switch self {
-        case .accessibility: "Pastes dictated and cleaned text, and scrolls during a scrolling capture."
-        case .screen: "Scrolling captures and QR codes. Restart Mac Hub after you allow it."
+        case .accessibility: "Pastes dictated and cleaned text, scrolls during a scrolling capture, and clicks for the auto clicker."
+        case .screen: "Scrolling captures, QR codes and copying text from the screen. Restart Mac Hub after you allow it."
         case .microphone: "Dictation."
         case .camera: "The Mirror tool."
         case .finder: "Opens the wheel for the files selected in Finder, empties the Trash and ejects disks."
@@ -113,7 +113,7 @@ struct PermissionsPane: View {
     }
 }
 
-private struct PermissionRow: View {
+struct PermissionRow: View {
     let permission: Permission
     let ui: SettingsModel
 

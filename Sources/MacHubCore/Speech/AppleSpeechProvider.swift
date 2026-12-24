@@ -29,7 +29,7 @@ public final class AppleSpeechProvider: SpeechProvider {
         return await DictationTranscriber.installedLocales.contains { $0.identifier == locale.identifier }
     }
 
-    public static func install(_ language: String?, progress: @escaping @MainActor (Double) -> Void) async throws {
+    public static func install(_ language: String?, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         guard #available(macOS 26, *) else { _ = try onDeviceRecognizer(language: language); return }
         guard let locale = await locale(for: language) else { throw SpeechError.onDeviceUnavailable(language ?? "") }
         guard await !isInstalled(language) else { return }

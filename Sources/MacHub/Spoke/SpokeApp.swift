@@ -48,7 +48,7 @@ struct SpokeApp: App {
             let urls = [URL(fileURLWithPath: args[i + 1])]
             wheel.show(wheels: store.candidates(flags: nil, urls: urls), urls: urls, at: NSEvent.mouseLocation, mode: .click)
         }
-        UpdateCheck.shared.checkIfDue()
+        if Welcome.isFirstLaunch { Welcome.shared.show() } else { UpdateCheck.shared.checkIfDue() }
     }
 
     func registerFinderHotKey() {

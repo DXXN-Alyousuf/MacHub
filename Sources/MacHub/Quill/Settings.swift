@@ -25,6 +25,7 @@ final class Prefs {
         get { defaults.string(forKey: "language") ?? "en" }
         set { defaults.set(newValue, forKey: "language") }
     }
+    var hasChosenLanguage: Bool { defaults.object(forKey: "language") != nil }
     /// nil lets the model find the language itself.
     var spokenLanguage: String? { language == "auto" ? nil : language }
     /// nil follows the Mac's own input setting.

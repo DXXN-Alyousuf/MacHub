@@ -548,6 +548,7 @@ struct GeneralPane: View {
             }
             Section {
                 LabeledContent("Mac Hub", value: AppVersion.label)
+                Button("Show the Welcome Guide") { Welcome.shared.show() }
                 Toggle("Tell me when a new version is out", isOn: $updates.automatic)
                 HStack {
                     Button("Check Now") { Task { await updates.check(manual: true) } }
