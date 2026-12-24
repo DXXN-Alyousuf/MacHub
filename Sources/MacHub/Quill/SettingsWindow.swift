@@ -238,7 +238,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func historyTab() -> NSView {
-        configure(historyTable, columns: [("date", "When", 130), ("text", "Text", 330)], editable: false)
+        configure(historyTable, columns: [("date", "When", 175), ("text", "Text", 285)], editable: false)
         let copy = NSButton(title: "Copy", target: self, action: #selector(copyCleaned))
         let original = NSButton(title: "Copy original", target: self, action: #selector(copyOriginal))
         let delete = NSButton(title: "Delete", target: self, action: #selector(deleteHistory))
