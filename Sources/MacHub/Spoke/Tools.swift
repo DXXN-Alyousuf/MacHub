@@ -47,6 +47,7 @@ enum Tools {
         case "cleanLinks": MainActor.assumeIsolated { ClipboardActions.cleanLinks() }
         case "pasteClean": MainActor.assumeIsolated { ClipboardActions.paste() }
         case "pasteOneLine": MainActor.assumeIsolated { ClipboardActions.paste(oneLine: true) }
+        case "autoClicker": MainActor.assumeIsolated { AutoClicker.shared.toggle(params: params) }
         default: Toast.show("Unknown tool “\(name)”", ok: false)
         }
     }

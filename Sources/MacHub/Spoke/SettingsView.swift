@@ -400,6 +400,12 @@ struct WedgeEditor: View {
                 if wedge.params?["name"] == "timer" {
                     TextField("Minutes", text: param("minutes"), prompt: Text("5"))
                 }
+                if wedge.params?["name"] == "autoClicker" {
+                    TextField("Clicks per second", text: param("speed"), prompt: Text("10"))
+                    TextField("Number of clicks", text: param("count"), prompt: Text("100"))
+                    Text("Starts after 3 seconds, so you can place the pointer. Esc or moving the mouse stops it. Some games and websites forbid auto clickers.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             case "shell":
                 TextField("Command", text: param("command"), axis: .vertical)
                 Text("Runs in zsh. Dragged files arrive as \"$@\" (and $1, $2…). The first line of output is shown.")
@@ -419,6 +425,7 @@ struct WedgeEditor: View {
                     ForEach(Wedge.actionNames, id: \.self) { Text(Wedge.actionDefaults[$0]?.0 ?? $0).tag($0) }
                 }
                 if wedge.params?["name"] == "move" { TextField("Folder", text: param("folder"), prompt: Text("~/Desktop")) }
+                if wedge.params?["name"] == "resizeImage" { TextField("Size", text: param("size"), prompt: Text("50% or 1920")) }
             }
             TextField("Title", text: title, prompt: Text(wedge.display.title))
             HStack {
@@ -499,6 +506,7 @@ struct ShelfPane: View {
 
 struct GeneralPane: View {
     @Bindable var store: ConfigStore
+    @Bindable var updates = UpdateCheck.shared
 
     var body: some View {
         Form {
@@ -540,6 +548,17 @@ struct GeneralPane: View {
             }
             Section {
                 LabeledContent("Mac Hub", value: AppVersion.label)
+                Toggle("Tell me when a new version is out", isOn: $updates.automatic)
+                HStack {
+                    Button("Check Now") { Task { await updates.check(manual: true) } }
+                    if updates.available != nil { Button("Open Release Page") { updates.openPage() } }
+                    Spacer()
+                }
+                Text(updates.status).font(.caption).foregroundStyle(.secondary)
+                Text("Asks GitHub once a day for the list of versions. Nothing about you or this Mac is sent, and nothing is installed by itself.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Label("Updates", systemImage: "arrow.down.circle")
             }
         }
         .formStyle(.grouped)

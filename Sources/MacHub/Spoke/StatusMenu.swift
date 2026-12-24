@@ -42,10 +42,23 @@ import SwiftUI
 
     // Rebuilt on every open, so choices made in Settings apply at once.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        UpdateCheck.shared.checkIfDue()
         menu.removeAllItems()
+        if let update = UpdateCheck.shared.available {
+            let item = BlockMenuItem("Update to \(update.version)…") { UpdateCheck.shared.openPage() }
+            item.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
         let capture = ScrollShot.shared
         if capture.capturing {
             menu.addItem(capture.stopItem)
+            menu.addItem(.separator())
+        }
+        if let quill, quill.canRetry {
+            let item = BlockMenuItem("Retry Last Dictation") { MainActor.assumeIsolated { quill.retry() } }
+            item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+            menu.addItem(item)
             menu.addItem(.separator())
         }
         let hidden = MenuEntries.hidden

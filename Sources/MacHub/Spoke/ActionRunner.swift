@@ -138,6 +138,19 @@ enum ActionRunner {
             background(urls) { u in _ = try BackgroundRemoval.remove(u); return 1 } done: { made, errors in
                 errors.isEmpty ? "Removed background from \(plural(made))" : errors[0]
             }
+        case "resizeImage":
+            let size = wedge.params?["size"] ?? "50%"
+            background(urls) { u in _ = try ImageTools.resize(u, to: size); return 1 } done: { made, errors in
+                errors.isEmpty ? "Resized \(plural(made))" : (made > 0 ? "\(made) done · " : "") + errors[0]
+            }
+        case "compressImage":
+            background(urls) { u in _ = try ImageTools.compress(u); return 1 } done: { made, errors in
+                errors.isEmpty ? "Made \(plural(made)) smaller" : (made > 0 ? "\(made) done · " : "") + errors[0]
+            }
+        case "removeLocation":
+            background(urls) { u in _ = try ImageTools.removeLocation(u); return 1 } done: { made, errors in
+                errors.isEmpty ? "Removed the location from \(plural(made))" : (made > 0 ? "\(made) done · " : "") + errors[0]
+            }
         case "move":
             guard let folder = wedge.params?["folder"] else { Toast.show("Move needs a “folder”", ok: false); return }
             let dest = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath, isDirectory: true)

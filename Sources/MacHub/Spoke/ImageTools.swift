@@ -1,0 +1,161 @@
+import Foundation
+import ImageIO
+
+/// Resize, compress and location removal for one image. Each writes a new file beside the original.
+enum ImageTools {
+    static func resize(_ input: URL, to size: String) throws -> URL {
+        let src = try still(input)
+        let side = longestSide(src)
+        let text = size.trimmingCharacters(in: .whitespaces)
+        let bad = Converter.Failure(message: "“\(size)” isn't a size. Use 50% or 1920")
+        let target: Int
+        if text.hasSuffix("%") {
+            guard let p = Int(text.dropLast()), (1...100).contains(p) else { throw bad }
+            target = max(1, side * p / 100)
+        } else {
+            guard let px = Int(text), px > 0 else { throw bad }
+            target = px
+        }
+        guard target < side else { throw Converter.Failure(message: "\(input.lastPathComponent) is already that small") }
+        let (type, ext) = outputType(src, input)
+        let out = Converter.uniqueURL(dir: input.deletingLastPathComponent(), base: baseName(input) + " (resized)", ext: ext)
+        try encode(try upright(src, side: target), uti: type, to: out, quality: 0.9)
+        return out
+    }
+
+    static func compress(_ input: URL) throws -> URL {
+        let src = try still(input)
+        let full = try upright(src, side: longestSide(src))
+        let uti = CGImageSourceGetType(src) as String? ?? ""
+        let (type, ext) = ["public.jpeg", "public.heic"].contains(uti) ? (uti, input.pathExtension)
+            : hasAlpha(full) ? ("public.heic", "heic") : ("public.jpeg", "jpg")
+        let out = Converter.uniqueURL(dir: input.deletingLastPathComponent(), base: baseName(input) + " (smaller)", ext: ext)
+        try encode(full, uti: type, to: out, quality: 0.6)
+        guard fileSize(out) < fileSize(input) else {
+            try? FileManager.default.removeItem(at: out)
+            throw Converter.Failure(message: "\(input.lastPathComponent) is already small")
+        }
+        return out
+    }
+
+    static func removeLocation(_ input: URL) throws -> URL {
+        let src = try source(input)
+        guard containsLocation(src) else { throw Converter.Failure(message: "\(input.lastPathComponent) has no location in it") }
+        let out = Converter.uniqueURL(dir: input.deletingLastPathComponent(), base: baseName(input) + " (no location)", ext: input.pathExtension)
+        // The copy keeps the pixels as they are. Re-encoding is the fallback if the copy leaves a location behind.
+        for attempt in [copyWithoutLocation, reencodeWithoutLocation] {
+            if attempt(src, out), !fileHasLocation(out) { return out }
+            try? FileManager.default.removeItem(at: out)
+        }
+        throw Converter.Failure(message: "Couldn't remove the location from \(input.lastPathComponent)")
+    }
+
+    // MARK: Reading
+
+    private static func source(_ input: URL) throws -> CGImageSource {
+        guard let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0,
+              CGImageSourceCreateImageAtIndex(src, 0, nil) != nil else {
+            throw Converter.Failure(message: "\(input.lastPathComponent) isn't an image")
+        }
+        return src
+    }
+
+    private static func still(_ input: URL) throws -> CGImageSource {
+        let src = try source(input)
+        guard CGImageSourceGetCount(src) == 1 else {
+            throw Converter.Failure(message: "\(input.lastPathComponent) is animated, so it was left alone")
+        }
+        return src
+    }
+
+    private static func longestSide(_ src: CGImageSource) -> Int {
+        let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        return max((p?[kCGImagePropertyPixelWidth] as? Int) ?? 0, (p?[kCGImagePropertyPixelHeight] as? Int) ?? 0)
+    }
+
+    /// The input's own format when ImageIO can write it, else PNG.
+    private static func outputType(_ src: CGImageSource, _ input: URL) -> (String, String) {
+        let uti = CGImageSourceGetType(src) as String? ?? "public.png"
+        let writable = ((CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []).contains(uti)
+        return writable ? (uti, input.pathExtension) : ("public.png", "png")
+    }
+
+    private static func baseName(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
+
+    private static func fileSize(_ url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int) ?? 0
+    }
+
+    private static func hasAlpha(_ image: CGImage) -> Bool {
+        [CGImageAlphaInfo.first, .last, .premultipliedFirst, .premultipliedLast].contains(image.alphaInfo)
+    }
+
+    /// The picture turned the right way up (EXIF orientation applied), at most `side` pixels on its longest edge.
+    private static func upright(_ src: CGImageSource, side: Int) throws -> CGImage {
+        let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts) else {
+            throw Converter.Failure(message: "Couldn't read the image")
+        }
+        return cg
+    }
+
+    // MARK: Writing
+
+    /// No orientation or metadata is passed on, so the picture is written upright with no old orientation tag.
+    private static func encode(_ image: CGImage, uti: String, to out: URL, quality: Double) throws {
+        guard let dest = CGImageDestinationCreateWithURL(out as CFURL, uti as CFString, 1, nil) else {
+            throw Converter.Failure(message: "This Mac can't write \(out.pathExtension)")
+        }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            try? FileManager.default.removeItem(at: out)
+            throw Converter.Failure(message: "Couldn't write \(out.lastPathComponent)")
+        }
+    }
+
+    private static func copyWithoutLocation(_ src: CGImageSource, _ out: URL) -> Bool {
+        guard let type = CGImageSourceGetType(src),
+              let dest = CGImageDestinationCreateWithURL(out as CFURL, type, 1, nil) else { return false }
+        let opts = [kCGImageMetadataShouldExcludeGPS: true] as CFDictionary
+        return CGImageDestinationCopyImageSource(dest, src, opts, nil) && CGImageDestinationFinalize(dest)
+    }
+
+    private static func reencodeWithoutLocation(_ src: CGImageSource, _ out: URL) -> Bool {
+        guard let type = CGImageSourceGetType(src), let cg = CGImageSourceCreateImageAtIndex(src, 0, nil),
+              let dest = CGImageDestinationCreateWithURL(out as CFURL, type, 1, nil) else { return false }
+        var props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
+        props[kCGImagePropertyGPSDictionary] = nil
+        if let md = CGImageSourceCopyMetadataAtIndex(src, 0, nil).flatMap(CGImageMetadataCreateMutableCopy) {
+            for path in gpsPaths(md) { _ = CGImageMetadataRemoveTagWithPath(md, nil, path) }
+            CGImageDestinationAddImageAndMetadata(dest, cg, md, props as CFDictionary)
+        } else {
+            CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        }
+        return CGImageDestinationFinalize(dest)
+    }
+
+    // MARK: Location checks
+
+    private static func containsLocation(_ src: CGImageSource) -> Bool {
+        let exif = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let xmp = CGImageSourceCopyMetadataAtIndex(src, 0, nil).map { !gpsPaths($0).isEmpty } ?? false
+        return exif?[kCGImagePropertyGPSDictionary] != nil || xmp
+    }
+
+    /// True when the file can't be read back, so a failed write is never mistaken for a clean one.
+    private static func fileHasLocation(_ url: URL) -> Bool {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return true }
+        return containsLocation(src)
+    }
+
+    /// Paths of the XMP tags whose name starts with GPS, in any namespace.
+    private static func gpsPaths(_ md: CGImageMetadata) -> [CFString] {
+        var paths: [CFString] = []
+        CGImageMetadataEnumerateTagsUsingBlock(md, nil, nil) { path, tag in
+            if (CGImageMetadataTagCopyName(tag) as String?)?.hasPrefix("GPS") == true { paths.append(path) }
+            return true
+        }
+        return paths
+    }
+}
