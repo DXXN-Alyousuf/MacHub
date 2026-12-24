@@ -24,7 +24,7 @@
 - **Tools wheels.** With nothing selected, the same wheel holds a timer, auto clicker, colour picker, calculator, keep awake, camera mirror, screenshot, emoji, your apps and system actions.
 - **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives, using what macOS already has. Results are saved beside the original and never overwrite it, and long conversions show how far they are.
 - **Shelf.** Hold a dragged file at the screen edge and a shelf slides in. Collect files there, then drag them out together.
-- **Dictation.** Hold a shortcut, speak, let go: the text is pasted into the app you are using. Speech recognition runs on your Mac, in over 50 languages, and you can choose the microphone. If something goes wrong, your recording is kept so you can try again.
+- **Dictation.** Hold a shortcut, speak, let go: the text is pasted into the app you are using. Speech recognition runs on your Mac unless you turn on OpenRouter, in over 50 languages, and you can choose the microphone. If something goes wrong, your recording is kept so you can try again.
 - **Scrolling capture.** Select an area; Mac Hub scrolls it and joins the frames into one long image.
 - **Text from the screen.** Select an area to copy the text in it, even from a picture or a video.
 - **QR reader.** Select a QR code on screen to copy its text. Web links also open.
