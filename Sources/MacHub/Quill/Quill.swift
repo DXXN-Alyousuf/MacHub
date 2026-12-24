@@ -272,7 +272,10 @@ final class QuillController: NSObject {
     }
 
     private func router() async throws -> OpenRouter {
-        guard let key = await APIKey.value() else { throw DictationError("There’s no OpenRouter key. Add it in Settings → Dictation") }
+        guard let key = await APIKey.value() else { 
+            throw DictationError(APIKey.exists ? "macOS didn’t let Mac Hub read your OpenRouter key. Choose Always Allow next time, or save the key again in Settings"
+                                 : "There’s no OpenRouter key. Add it in Settings → Dictation")
+        }
         return OpenRouter(key: key)
     }
 

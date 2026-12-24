@@ -26,8 +26,12 @@ enum APIKey {
     }
 
     nonisolated static func write(_ key: String?, service: String = service) -> Bool {
-        let removed = SecItemDelete(query(service))
-        guard let key else { return removed == errSecSuccess || removed == errSecItemNotFound }
+        // Not SecItemDelete: macOS refuses that for a key an earlier version of Mac Hub saved.
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query(service, [kSecReturnRef: true]), &item) == errSecSuccess, let item {
+            guard SecKeychainItemDelete(item as! SecKeychainItem) == errSecSuccess else { return false }
+        }
+        guard let key else { return true }
         return SecItemAdd(query(service, [kSecValueData: Data(key.utf8), kSecAttrLabel: "Mac Hub: OpenRouter API key"]), nil) == errSecSuccess
     }
 
