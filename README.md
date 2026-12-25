@@ -164,4 +164,6 @@ Mac Hub is open source under the [Apache License 2.0](LICENSE). It includes work
 - [ClearURLs rules](https://gitlab.com/ClearURLs/rules), LGPL-3.0-or-later: link cleaning
 - [FluidAudio](https://github.com/FluidInference/FluidAudio), Apache-2.0: on-device speech recognition
 
+The wheel's glass look was inspired by [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel).
+
 Details and licence texts are in [Resources/Licenses](Resources/Licenses).
