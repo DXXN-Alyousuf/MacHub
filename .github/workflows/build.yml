@@ -1,0 +1,62 @@
+# Tests and builds Mac Hub on a Mac. A tag such as v2.2.0-beta.1 also publishes a pre-release.
+# The DMG has no update signature: that needs the secret key, which is not on GitHub (see Resources/sign-update.swift).
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*-beta.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test
+        run: swift test
+      - name: Build
+        run: ./build.sh
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: dmg
+          path: dist
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          dmg="dist/MacHub-${TAG#v}.dmg"
+          test -f "$dmg"      # the tag and Info.plist name the same version
+          {
+            echo "**A test version.** For everyday use, take the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
+            echo
+            # The first version in ROADMAP.md is the one being built; a test checks that.
+            awk '/^## /{n++; next} n==2' ROADMAP.md | sed 's/^\( *\)- \[x\] /\1- /'
+            echo
+            echo "Install it by hand: quit Mac Hub, open the disk image and drag Mac Hub to Applications. macOS blocks it the first time: go to **System Settings → Privacy & Security** and click **Open Anyway**."
+            echo
+            echo "SHA-256: \`$(sha256sum "$dmg" | cut -d' ' -f1)\`"
+          } > notes.md
+          gh release create "$TAG" "$dmg" --verify-tag --prerelease --title "Mac Hub ${TAG#v}" --notes-file notes.md
