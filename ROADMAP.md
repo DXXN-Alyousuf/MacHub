@@ -23,10 +23,11 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
   - PDFs: move, turn, delete and add pages, highlight, draw, write, sign, fill in forms, and black out words so that they are really gone
   - sound and video: cut, change the speed, silence, save a frame
   - Save writes over the file and puts the version from before in the Trash; Save a Copy leaves it alone
+  - a file that holds more than Mac Hub can keep, such as layers, comments or headers, is never written over: your changes go into a copy
 - [x] **Many more formats.** The converter now has its own tools inside the app, which make the download bigger:
   - WebP, MP3, OGG, Opus, WMA, AC3, MKV, WebM, AVI, WMV, MPG and more, to read and to write
   - e-books (EPUB, FB2), comics (CBZ, CBR), fonts, YAML, TOML, OpenDocument, old Excel files, 3MF and GLB models, 7z and more archives
-- [x] **Open a wheel the way you like.** A wheel can have any number of key combinations to hold while you drag. ⌘⇧ tapped together opens the wheel without a drag; other keys can be chosen in Settings
+- [x] **Open a wheel the way you like.** A wheel can have any number of key combinations to hold while you drag. ⇧ and a drag goes straight to Convert. ⌘⇧ tapped together opens the wheel without a drag; other keys can be chosen in Settings
 - [x] **Background Editor.** A window that shows the cut-out before you save it. It is on the Tools and Images wheels:
   - choose which people or things stay when there are several
   - erase and bring back parts with a brush

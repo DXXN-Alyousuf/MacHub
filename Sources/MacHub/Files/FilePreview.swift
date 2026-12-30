@@ -91,7 +91,11 @@ enum FilePreview {
                 add("Pixels", lying ? "\(h) × \(w)" : "\(w) × \(h)")
             }
             add("Camera", (p[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String)
-            add("Taken", (p[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String)
+            // Cameras write 2024:05:06 07:08:09, without a time zone.
+            let camera = DateFormatter()
+            camera.locale = Locale(identifier: "en_US_POSIX"); camera.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            let taken = (p[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String
+            add("Taken", taken.flatMap(camera.date(from:))?.formatted(date: .abbreviated, time: .shortened) ?? taken)
             if p[kCGImagePropertyGPSDictionary] != nil { add("Location", "Is in the photo") }
             if CGImageSourceGetCount(src) > 1 { add("Pictures", "\(CGImageSourceGetCount(src))") }
         case .pdf:
@@ -155,6 +159,7 @@ struct ReadOnlyText: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView(), view = scroll.documentView as! NSTextView
+        view.useOwnListMarks()
         view.isEditable = false
         view.usesFindBar = true
         view.usesAdaptiveColorMappingForDarkAppearance = true

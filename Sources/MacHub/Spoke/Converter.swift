@@ -58,6 +58,9 @@ enum Converter {
         "srt", "vtt", "ass", "sbv", "lrc", "ttf", "otf", "woff", "cbz", "zip", "7z", "tgz", "txz", "extract",
     ]
 
+    /// How many different files it can make: a video in another size is no other kind.
+    static let fileKinds = Set(allTargets.map(Media.fileExtension)).subtracting(["extract"]).count
+
     /// Names for the wheel; everything else is just the uppercase extension.
     static func displayTitle(_ target: String) -> String {
         switch target {

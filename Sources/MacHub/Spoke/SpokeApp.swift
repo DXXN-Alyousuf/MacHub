@@ -94,7 +94,7 @@ import AppKit
         guard ActionRunner.jobs > 0 else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Mac Hub is still working"
-        alert.informativeText = "If you quit now, the files it is making won't be there. Your originals stay as they are."
+        alert.informativeText = "If you quit now, that work stays unfinished. Your own files stay as they are."
         alert.addButton(withTitle: "Keep Working")
         alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel

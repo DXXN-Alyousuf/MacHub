@@ -106,6 +106,11 @@ enum SafeSave {
     }
 }
 
+extension NSTextView {
+    /// Lists come with their dots and numbers in the text. The newer text engine draws them a second time, the older one doesn't. Asking for its layout manager switches to that one.
+    func useOwnListMarks() { layoutManager?.allowsNonContiguousLayout = true }
+}
+
 struct Hint: View {
     let text: String
     init(_ text: String) { self.text = text }

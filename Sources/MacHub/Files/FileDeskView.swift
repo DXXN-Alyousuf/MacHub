@@ -99,7 +99,7 @@ private struct Dashboard: View {
             HStack(spacing: 16) {
                 tile(.view, "Nearly any file: pictures, documents, sound, video, archives, 3D models")
                 tile(.edit, "Text, tables, photos, PDFs, sound and video")
-                tile(.convert, "Between \(Converter.allTargets.count) formats")
+                tile(.convert, "Into \(Converter.fileKinds) kinds of files, from many more")
             }
             .frame(maxHeight: 240)
             if !desk.recents.isEmpty { recents }
