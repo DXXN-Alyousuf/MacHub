@@ -29,6 +29,10 @@ import AppKit
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        // In the text editor. The numbers say what each one does.
+        for (title, action, key) in [("Find…", NSTextFinder.Action.showFindInterface, "f"), ("Find Next", .nextMatch, "g"), ("Find Previous", .previousMatch, "G"), ("Replace…", .showReplaceInterface, "")] {
+            edit.addItem(withTitle: title, action: #selector(NSResponder.performTextFinderAction(_:)), keyEquivalent: key).tag = action.rawValue
+        }
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
         let bar = NSMenu()
@@ -73,7 +77,19 @@ import AppKit
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        BackgroundEditor.shared.mayDiscard() ? .terminateNow : .terminateCancel
+        if FileDesk.shared.changed {
+            // Saving takes a moment, so quitting starts again after it.
+            DispatchQueue.main.async { FileDesk.shared.leave { NSApp.terminate(nil) } }
+            return .terminateCancel
+        }
+        return BackgroundEditor.shared.mayDiscard() ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { FFmpeg.stopAll() }
+
+    /// "Open With" in Finder, or a file dropped on the app.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        DispatchQueue.main.async { FileDesk.shared.show(urls.filter(\.isFileURL), as: .view) }
     }
 
     func registerFinderHotKey() {

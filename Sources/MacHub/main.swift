@@ -241,6 +241,43 @@ if args.count == 3, args[1] == "--speech-helper" {
         }
     }
     NSApp.run()
+} else if let i = args.firstIndex(of: "--render-files"), args.count > i + 1 {
+    // Debug: draw the file window to a PNG. Optional: a file, --edit or --convert, --dark
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    DispatchQueue.main.async {
+        let desk = FileDesk.shared, win = desk.makeWindow(), host = win.contentView!
+        win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
+        win.center()
+        win.orderFrontRegardless()
+        let file = args.count > i + 2 && !args[i + 2].hasPrefix("--") ? URL(fileURLWithPath: args[i + 2]) : nil
+        if let file { desk.open([file], as: args.contains("--edit") ? .edit : args.contains("--convert") ? .convert : .view) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
+                MainActor.assumeIsolated {
+                    guard desk.status == nil else { return }
+                    timer.invalidate()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        // A picture of the real window has the parts in it that other processes draw.
+                        let shot = Process()
+                        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                        shot.arguments = ["-x", "-o", "-l\(win.windowNumber)", args[i + 1]]
+                        try? shot.run()
+                        shot.waitUntilExit()
+                        if !FileManager.default.fileExists(atPath: args[i + 1]), let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                            print("drawn without the screen")
+                            host.cacheDisplay(in: host.bounds, to: rep)
+                            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
+                        }
+                        if let problem = desk.problem { print("PROBLEM \(problem)") }
+                        fflush(stdout)
+                        exit(file != nil && desk.problem != nil ? 1 : 0)
+                    }
+                }
+            }
+        }
+    }
+    NSApp.run()
 } else if let i = args.firstIndex(of: "--convert"), args.count > i + 2 {
     _ = NSApplication.shared
     DispatchQueue.global().async {

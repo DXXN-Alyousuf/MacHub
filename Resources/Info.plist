@@ -4,6 +4,28 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>Mac Hub</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>File</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.image</string>
+				<string>public.audiovisual-content</string>
+				<string>public.text</string>
+				<string>public.composite-content</string>
+				<string>public.spreadsheet</string>
+				<string>public.archive</string>
+				<string>public.3d-content</string>
+				<string>public.font</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>MacHub</string>
 	<key>CFBundleIconFile</key>

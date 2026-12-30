@@ -101,7 +101,7 @@ private func names(in folder: URL) throws -> [String] {
     old.schema = 6
     old.wheels.removeAll { ["Clipboard", "Images", "Apps"].contains($0.name) }
     let tools = try #require(old.wheels.firstIndex { $0.name == "Tools" })
-    old.wheels[tools].wedges.removeAll { ["screenText", "autoClicker", "backgroundEditor", "emoji"].contains($0.params?["name"]) }
+    old.wheels[tools].wedges.removeAll { ["screenText", "autoClicker", "backgroundEditor", "fileDesk", "emoji"].contains($0.params?["name"]) }
     try JSONEncoder().encode(old).write(to: folder.appending(path: "wheels.json"))
 
     let store = ConfigStore(folder: folder)
@@ -109,7 +109,7 @@ private func names(in folder: URL) throws -> [String] {
     #expect(store.config.schema == Config.currentSchema)
     #expect(store.config.wheels.map(\.name) == old.wheels.map(\.name) + ["Images"])
     let names = store.config.wheels[tools].wedges.compactMap { $0.params?["name"] }
-    #expect(names == old.wheels[tools].wedges.compactMap { $0.params?["name"] } + ["screenText", "autoClicker", "backgroundEditor"])
+    #expect(names == old.wheels[tools].wedges.compactMap { $0.params?["name"] } + ["screenText", "autoClicker", "backgroundEditor", "fileDesk"])
     let again = ConfigStore(folder: folder)
     again.load()
     #expect(again.config.wheels.map(\.signature) == store.config.wheels.map(\.signature))

@@ -57,7 +57,7 @@ final class ConfigStore {
                 try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("schema\(old).bak"))
                 // Only the wheels newer than the file, so deleted ones don't come back.
                 let missing = (old < 5 ? Config.addedWheels : []) + (old < 6 ? [Config.clipboardWheel] : []) + (old < 7 ? [Config.imagesWheel] : [])
-                for (name, new) in [("Tools", Config.newTools(since: old)), ("Images", [Config.editBackground])] {
+                for (name, new) in [("Tools", Config.newTools(since: old)), ("Images", [Config.editBackground]), ("Actions", [Config.viewAndEdit])] {
                     guard let i = cfg.wheels.firstIndex(where: { $0.name == name }) else { continue }
                     cfg.wheels[i].wedges += new.filter { new in !cfg.wheels[i].wedges.contains { $0.params?["name"] == new.params?["name"] } }
                 }

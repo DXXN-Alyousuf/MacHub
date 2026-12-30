@@ -128,10 +128,14 @@ enum MediaDocs {
     // MARK: Video
 
     static func export(_ input: URL, preset: String, type: AVFileType, to out: URL) throws {
-        let asset = AVURLAsset(url: input)
+        try export(AVURLAsset(url: input), name: input.lastPathComponent, preset: preset, type: type, to: out)
+    }
+
+    static func export(_ asset: AVAsset, name: String, preset: String, type: AVFileType, to out: URL, metadata: [AVMetadataItem]? = nil) throws {
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
-            throw Converter.Failure(message: "Can't export \(input.lastPathComponent) with that setting")
+            throw Converter.Failure(message: "Can't export \(name) with that setting")
         }
+        if let metadata { session.metadata = metadata }
         session.outputURL = out
         session.outputFileType = session.supportedFileTypes.contains(type) ? type : (session.supportedFileTypes.first ?? type)
         let sem = DispatchSemaphore(value: 0)

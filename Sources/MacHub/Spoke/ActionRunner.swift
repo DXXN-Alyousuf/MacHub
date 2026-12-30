@@ -131,6 +131,8 @@ enum ActionRunner {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         case "open":
             urls.forEach { NSWorkspace.shared.open($0) }
+        case "viewAndEdit":
+            MainActor.assumeIsolated { FileDesk.shared.show(urls, as: .view) }
         case "terminal":
             let dir = urls[0].hasDirectoryPath ? urls[0] : urls[0].deletingLastPathComponent()
             shell("/usr/bin/open", ["-a", "Terminal", dir.path])

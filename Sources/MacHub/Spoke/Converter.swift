@@ -285,7 +285,7 @@ enum Converter {
     // MARK: Images
 
     /// Gives the file itself, or a PNG of it when only FFmpeg can read it.
-    private static func withReadablePicture<T>(_ input: URL, _ work: (URL) throws -> T) throws -> T {
+    static func withReadablePicture<T>(_ input: URL, _ work: (URL) throws -> T) throws -> T {
         if let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0, CGImageSourceCopyPropertiesAtIndex(src, 0, nil) != nil { return try work(input) }
         let dir = try DataDocs.tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

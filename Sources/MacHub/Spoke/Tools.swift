@@ -51,6 +51,7 @@ enum Tools {
         case "screenText": MainActor.assumeIsolated { ScrollShot.shared.begin(.text) }
         case "autoClicker": MainActor.assumeIsolated { AutoClicker.shared.toggle(params: params) }
         case "backgroundEditor": MainActor.assumeIsolated { BackgroundEditor.shared.show() }
+        case "fileDesk": MainActor.assumeIsolated { FileDesk.shared.show() }
         default: Toast.show("Unknown tool “\(name)”", ok: false)
         }
     }

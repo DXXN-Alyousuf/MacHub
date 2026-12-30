@@ -157,11 +157,11 @@ private func save(_ image: CGImage, to url: URL, _ type: UTType, orientation: In
 }
 
 /// A version 7 file, as 2.0 and 2.1 wrote it: only the editors are new, and tools the user removed stay away.
-@Test func upgradeAddsTheBackgroundEditorOnly() throws {
+@Test func upgradeAddsTheEditorsOnly() throws {
     let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
     var old = Config.sample
     old.schema = 7
-    for i in old.wheels.indices { old.wheels[i].wedges.removeAll { ["backgroundEditor", "editBackground", "autoClicker"].contains($0.params?["name"]) } }
+    for i in old.wheels.indices { old.wheels[i].wedges.removeAll { ["backgroundEditor", "editBackground", "fileDesk", "viewAndEdit", "autoClicker"].contains($0.params?["name"]) } }
     old.wheels.removeAll { $0.name == "Clipboard" }
     try JSONEncoder().encode(old).write(to: folder.appending(path: "wheels.json"))
 
@@ -170,12 +170,12 @@ private func save(_ image: CGImage, to url: URL, _ type: UTType, orientation: In
     #expect(store.config.schema == Config.currentSchema && store.config.wheels.map(\.name) == old.wheels.map(\.name))
     for (before, after) in zip(old.wheels, store.config.wheels) {
         let added = after.wedges.compactMap { $0.params?["name"] }.suffix(after.wedges.count - before.wedges.count)
-        #expect(Array(added) == (["Tools": ["backgroundEditor"], "Images": ["editBackground"]][before.name] ?? []), "\(before.name)")
+        #expect(Array(added) == (["Tools": ["backgroundEditor", "fileDesk"], "Images": ["editBackground"], "Actions": ["viewAndEdit"]][before.name] ?? []), "\(before.name)")
     }
 }
 
 @Test func theEditorHasItsIcon() {
-    for icon in [Wedge.builtinDefaults["backgroundEditor"]?.1, Wedge.actionDefaults["editBackground"]?.1] {
+    for icon in [Wedge.builtinDefaults["backgroundEditor"]?.1, Wedge.actionDefaults["editBackground"]?.1, Wedge.builtinDefaults["fileDesk"]?.1] {
         #expect(icon.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) } != nil)
     }
 }

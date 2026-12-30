@@ -134,6 +134,7 @@ import SwiftUI
         switch id {
         case "tools": AppDelegate.shared?.showTools()
         case "shelf": ShelfController.shared.toggle()
+        case "fileDesk": FileDesk.shared.show()
         case "reopenShelf": ShelfStore.shared.reopenLast()
         case "clipboardShelf": Tools.run("shelfFromClipboard", params: [:])
         case "wheels": ConfigStore.shared.enabled.toggle()

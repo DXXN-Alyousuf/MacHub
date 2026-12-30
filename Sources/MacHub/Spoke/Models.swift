@@ -163,7 +163,7 @@ struct Wedge: Codable, Identifiable, Equatable {
     static let builtinNames = ["timer", "colorPicker", "calculator", "caffeine", "mirror", "screenshot", "plainClipboard",
                                "emoji", "copyIP", "darkMode", "sleepDisplay", "screenSaver", "missionControl",
                                "emptyTrash", "ejectDisks", "toggleShelf", "reopenShelf", "shelfFromClipboard",
-                               "cleanLinks", "pasteClean", "pasteOneLine", "screenText", "autoClicker", "backgroundEditor"]
+                               "cleanLinks", "pasteClean", "pasteOneLine", "screenText", "autoClicker", "backgroundEditor", "fileDesk"]
     static let builtinDefaults: [String: (String, String)] = [
         "timer": ("Timer", "timer"),
         "colorPicker": ("Color Picker", "eyedropper"),
@@ -189,6 +189,7 @@ struct Wedge: Codable, Identifiable, Equatable {
         "screenText": ("Copy Text", "text.viewfinder"),
         "autoClicker": ("Auto Clicker", "cursorarrow.click.2"),
         "backgroundEditor": ("Background Editor", "person.and.background.dotted"),
+        "fileDesk": ("File Editor", "doc.text.magnifyingglass"),
     ]
 
     static func appURL(_ app: String) -> URL? {
@@ -197,7 +198,7 @@ struct Wedge: Codable, Identifiable, Equatable {
     }
 
     static let actionNames = ["airdrop", "copy", "copyPath", "copyName", "reveal", "open", "quicklook", "terminal",
-                              "move", "zip", "mergePDF", "mail", "shelf", "trash", "removeBackground",
+                              "viewAndEdit", "move", "zip", "mergePDF", "mail", "shelf", "trash", "removeBackground",
                               "editBackground", "resizeImage", "compressImage", "removeLocation"]
     /// Actions that only work on pictures. Wheels leave them out when any of the files is something else.
     static let imageActions: Set<String> = ["removeBackground", "editBackground", "resizeImage", "compressImage", "removeLocation"]
@@ -211,6 +212,7 @@ struct Wedge: Codable, Identifiable, Equatable {
         "terminal": ("Terminal", "terminal"),
         "quicklook": ("Quick Look", "eye"),
         "open": ("Open", "arrow.up.forward.app"),
+        "viewAndEdit": ("View & Edit", "doc.text.magnifyingglass"),
         "trash": ("Trash", "trash"),
         "zip": ("Compress", "doc.zipper"),
         "mail": ("Mail", "envelope"),
@@ -316,7 +318,7 @@ struct Config: Codable, Equatable {
                 moreFormatsWheel,
                 Wheel(name: "Actions", trigger: [.command], wedges: [
                     act("airdrop"), act("mail"), act("copyPath"), act("reveal"), act("open"),
-                    act("quicklook"), act("zip"), act("removeBackground"), act("shelf"), act("trash"),
+                    act("quicklook"), act("zip"), act("removeBackground"), act("shelf"), act("trash"), viewAndEdit,
                 ], altTriggers: [[.control, .option]]),
             ] + toolWheels + [clipboardWheel, imagesWheel])
     }
@@ -346,11 +348,12 @@ struct Config: Codable, Equatable {
 
     /// Tools added to the Tools wheel since schema `old`.
     static func newTools(since old: Int) -> [Wedge] {
-        ((old < 7 ? ["screenText", "autoClicker"] : []) + ["backgroundEditor"]).map { Wedge(type: "builtin", params: ["name": $0]) }
+        ((old < 7 ? ["screenText", "autoClicker"] : []) + ["backgroundEditor", "fileDesk"]).map { Wedge(type: "builtin", params: ["name": $0]) }
     }
 
-    /// Added to the Images wheel in schema 8.
+    /// Added to the Images and the Actions wheel in schema 8.
     static var editBackground: Wedge { Wedge(type: "action", params: ["name": "editBackground"]) }
+    static var viewAndEdit: Wedge { Wedge(type: "action", params: ["name": "viewAndEdit"]) }
 
     static var clipboardWheel: Wheel {
         Wheel(name: "Clipboard", trigger: [], wedges: ["cleanLinks", "pasteClean", "pasteOneLine"].map {

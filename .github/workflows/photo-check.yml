@@ -37,9 +37,24 @@ jobs:
           try --render-editor "$PWD/ui-blur.png" "$PWD/chelsea.png" --blur
           try --render-editor "$PWD/ui-colour.png" "$PWD/chelsea.png" --colour --dark
           try --render "$PWD/wheel-images.png" 5 --file "$PWD/two.jpg"
+          printf 'Name,Price,Count\nApples,1.20,4\n"Pears, green",2.10,7\n' > table.csv
+          printf '# Shopping\n\nSome **bold** words and a list:\n\n- milk\n- bread\n' > notes.md
+          printf '{"name": "Mac Hub", "beta": true, "list": [1, 2, 3]}' > data.json
+          "$bin" --convert "$PWD/notes.md" pdf
+          "$bin" --convert "$PWD/table.csv" xlsx
+          cat "$PWD/chelsea.png" "$PWD/coffee.png" >/dev/null && ditto -c -k "$PWD" ../pack.zip && mv ../pack.zip pack.zip
+          try --render-files "$PWD/ui-files-start.png"
+          try --render-files "$PWD/ui-files-photo.png" "$PWD/chelsea.png" --edit --dark
+          try --render-files "$PWD/ui-files-pdf.png" "$PWD/notes (converted).pdf" --edit
+          try --render-files "$PWD/ui-files-table.png" "$PWD/table (converted).xlsx" --edit --dark
+          try --render-files "$PWD/ui-files-json.png" "$PWD/data.json" --edit
+          try --render-files "$PWD/ui-files-md.png" "$PWD/notes.md"
+          try --render-files "$PWD/ui-files-zip.png" "$PWD/pack.zip" --dark
+          try --render-files "$PWD/ui-files-convert.png" "$PWD/chelsea.png" --convert
+          curl -sSfL "https://raw.githubusercontent.com/mdn/learning-area/main/html/multimedia-and-embedding/video-and-audio-content/rabbit320.mp4" -o clip.mp4 && try --render-files "$PWD/ui-files-video.png" "$PWD/clip.mp4" --edit
           ls -la
           # The log is the only way out to look at them.
-          for f in ui-*.png wheel-images.png; do sips -s format jpeg -s formatOptions 45 -Z 900 "$f" --out s.jpg >/dev/null; echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done
+          for f in ui-*.png wheel-images.png; do sips -s format jpeg -s formatOptions 45 -Z 1100 "$f" --out s.jpg >/dev/null; echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done
           exit $failed
       - uses: actions/upload-artifact@v5
         if: always()

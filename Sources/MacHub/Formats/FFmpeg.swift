@@ -200,7 +200,7 @@ enum Media {
         return try FFmpeg.make(input, out: out, seconds: info.seconds, tries: movie(target, info))
     }
 
-    private static func sound(_ target: String) -> [String]? {
+    static func sound(_ target: String) -> [String]? {
         switch target {
         case "mp3": return ["-c:a", "libmp3lame", "-q:a", "2", "-id3v2_version", "3"]
         case "ogg": return ["-c:a", "libvorbis", "-q:a", "6"]
@@ -218,8 +218,32 @@ enum Media {
         }
     }
 
-    /// Ways to make a video, best first: copying what is there loses nothing and takes seconds.
-    static func movie(_ target: String, _ info: FFmpeg.Info) -> [[String]] {
+    /// Something that macOS can play, made in `folder`: the same data in another box if it can be, or else a small video.
+    static func playable(_ input: URL, in folder: URL, first seconds: Double? = nil) throws -> URL {
+        let info = try FFmpeg.info(input), name = UUID().uuidString, limit = seconds.map { ["-t", String($0)] } ?? []
+        guard info.video != nil, !info.cover else {
+            return try FFmpeg.make(input, out: folder.appendingPathComponent(name + ".m4a"), seconds: info.seconds, tries: [["-map", "0:a:0", "-vn"] + (sound("m4a") ?? [])])
+        }
+        let ways = movie("mp4", info), copies = ways.count > 1 ? [ways[0]] : []
+        return try FFmpeg.make(input, out: folder.appendingPathComponent(name + ".mp4"), seconds: seconds ?? info.seconds, tries: copies + movie("720p", info).map { limit + $0 })
+    }
+
+    /// One picture of a video, beside it.
+    static func frame(_ input: URL, at time: Double) throws -> URL {
+        let out = Converter.uniqueURL(dir: input.deletingLastPathComponent(), base: input.deletingPathExtension().lastPathComponent + " (frame)", ext: "png")
+        // Right at the end there may be no picture any more.
+        for t in [time, max(0, time - 0.2), max(0, time - 1)] {
+            if let made = try? FFmpeg.make(input, out: out, seconds: nil, before: ["-ss", String(format: "%.3f", t)], tries: [["-map", "0:v:0", "-frames:v", "1", "-update", "1"]]) { return made }
+        }
+        throw Converter.Failure(message: "Couldn't read that frame")
+    }
+
+    /// Ways to make a video, best first: copying what is there loses nothing and takes seconds. Without `copies`, all of it is made anew.
+    static func movie(_ target: String, _ info: FFmpeg.Info, copies: Bool = true) -> [[String]] {
+        ways(target, info).filter { copies || !$0.contains("copy") }
+    }
+
+    private static func ways(_ target: String, _ info: FFmpeg.Info) -> [[String]] {
         let base = ["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"], w = max(info.size.width, 16), h = max(info.size.height, 16), fps = min(max(info.fps, 1), 60)
         func fit(_ width: Int, _ height: Int) -> [String] {
             ["-vf", "scale='min(\(width),iw)':'min(\(height),ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"]

@@ -17,6 +17,7 @@ enum MenuEntries {
     static let all: [MenuEntry] = [
         .init(id: "tools", group: groups[0], title: "Show / Hide Tools Wheel", symbol: "wrench.and.screwdriver"),
         .init(id: "shelf", group: groups[0], title: "Show / Hide Shelf", symbol: "tray.full"),
+        .init(id: "fileDesk", group: groups[0], title: "File Editor & Viewer", symbol: "doc.text.magnifyingglass"),
         .init(id: "reopenShelf", group: groups[0], title: "Reopen Last Shelf", symbol: "arrow.uturn.backward", shown: false),
         .init(id: "clipboardShelf", group: groups[0], title: "New Shelf from Clipboard", symbol: "tray.and.arrow.down", shown: false),
         .init(id: "wheels", group: groups[0], title: "Wheels Enabled", symbol: "circle.hexagongrid", shown: false),
