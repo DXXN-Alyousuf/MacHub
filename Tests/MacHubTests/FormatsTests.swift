@@ -215,7 +215,7 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
         let json = dir.appending(path: "d.json")
-        try #"{"name":"x: y","time":"12:30","n":1.5,"ok":true,"list":[{"a":1,"b":"two"},{"a":2,"b":"#no"}],"deep":{"e":"","l":[1,[2,3]]}}"#.write(to: json, atomically: true, encoding: .utf8)
+        try ##"{"name":"x: y","time":"12:30","n":1.5,"ok":true,"list":[{"a":1,"b":"two"},{"a":2,"b":"#no"}],"deep":{"e":"","l":[1,[2,3]]}}"##.write(to: json, atomically: true, encoding: .utf8)
         let value = try Structured.load(json) as! NSDictionary
         try everyTarget(json, skip: ["csv", "tsv", "xlsx", "ini"]) { out, target in
             if ["yaml", "toml", "plist"].contains(target) { #expect(try Structured.load(out) as? NSDictionary == value, "\(target)") }
