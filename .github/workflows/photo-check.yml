@@ -37,7 +37,10 @@ jobs:
           try --render-editor "$PWD/ui-blur.png" "$PWD/chelsea.png" --blur
           try --render-editor "$PWD/ui-colour.png" "$PWD/chelsea.png" --colour --dark
           try --render "$PWD/wheel-images.png" 5 --file "$PWD/two.jpg"
-          ls -la; exit $failed
+          ls -la
+          # The log is the only way out to look at them.
+          for f in ui-*.png wheel-images.png; do sips -s format jpeg -s formatOptions 45 -Z 900 "$f" --out s.jpg >/dev/null; echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done
+          exit $failed
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -48,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

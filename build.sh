@@ -3,20 +3,23 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [ ! -e "/Volumes/Mac Hub" ] || { echo "Eject the Mac Hub disk image first."; exit 1; }
+tools/ffmpeg/build.sh
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/MacHub"
 VERSION=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
 # Assembled outside Desktop: iCloud/Finder re-add metadata there, and codesign refuses it.
 WORK=$(mktemp -d)
 APP="$WORK/Mac Hub.app"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MacHub"
 strip -x "$APP/Contents/MacOS/MacHub"
+cp tools/ffmpeg/out/ffmpeg "$APP/Contents/Helpers/ffmpeg"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png Resources/clearurls-rules.json ROADMAP.md "$APP/Contents/Resources/"
 cp -R Resources/Licenses "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/Licenses/Apache-2.0.txt"
 xattr -cr "$APP"
+codesign --force --sign - --options runtime --identifier local.machub.ffmpeg "$APP/Contents/Helpers/ffmpeg"
 # A fixed designated requirement keeps the privacy permissions across rebuilds.
 # The hardened runtime keeps other programs from loading code into Mac Hub. Without its entitlements, macOS would refuse the microphone, camera and Finder.
 codesign --force --sign - --options runtime --entitlements Resources/MacHub.entitlements -r='designated => identifier "local.machub"' "$APP"

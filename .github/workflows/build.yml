@@ -20,6 +20,17 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: tools/ffmpeg/out
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: test-${{ runner.os }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          restore-keys: test-${{ runner.os }}-${{ hashFiles('Package.resolved') }}-
+      - name: FFmpeg
+        run: tools/ffmpeg/build.sh
       - name: Test
         run: swift test
 
@@ -28,6 +39,15 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: tools/ffmpeg/out
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: release-${{ runner.os }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          restore-keys: release-${{ runner.os }}-${{ hashFiles('Package.resolved') }}-
       - name: Build
         run: ./build.sh
       - uses: actions/upload-artifact@v5

@@ -21,4 +21,9 @@ FluidAudio 0.17.5 (linked into the app). Apache-2.0: FluidAudio-Apache-2.0.txt
 Source: https://github.com/FluidInference/FluidAudio
 Its third-party parts: the other FluidAudio-*.txt files.
 
+FFmpeg 9.1 (Contents/Helpers/ffmpeg, a program of its own that Mac Hub starts). LGPL-2.1-or-later: FFmpeg-LGPL-2.1.txt
+Source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz, unmodified, without any GPL part.
+It contains LAME 4.1 (LGPL: LAME-LGPL.txt), libogg 1.3.6, libvorbis 1.3.7, Opus 1.6.1, libwebp 1.6.0 and libvpx 1.17.0 (BSD: the lib*-BSD.txt files).
+tools/ffmpeg/build.sh in Mac Hub's source names every download and builds it. To use your own build, replace Contents/Helpers/ffmpeg and sign the app again.
+
 Speech models are not included. They are downloaded on request and keep their own licences.
