@@ -259,7 +259,8 @@ enum DataDocs {
             guard filled.reduce(0, { $0 + $1.rows.count * ($1.rows.first?.count ?? 0) }) <= 60_000 else { throw Converter.Failure(message: "This sheet is too big for a PDF. Try CSV or Excel") }
             let page = filled.map { ($0.name.isEmpty ? "" : "<h3>\(xmlEscape($0.name))</h3>") + "<table>\(htmlRows($0.rows))</table>" }.joined(separator: "<br>")
             let wide = (filled.map { $0.rows.first?.count ?? 0 }.max() ?? 0) > 6, out = Converter.outputURL(for: input, ext: "pdf")
-            try Converter.onMain { try TextDocs.pdf(try TextDocs.attributed(fromHTML: "<html><head><style>body{font:9px Helvetica}td,th{border:1px solid #bbb;padding:3px}</style></head><body>\(page)</body></html>"), to: out, wide: wide) }
+            let text = try Converter.onMain { try TextDocs.attributed(fromHTML: "<html><head><style>body{font:9px Helvetica}td,th{border:1px solid #bbb;padding:3px}</style></head><body>\(page)</body></html>") }
+            try TextDocs.pdf(text, to: out, wide: wide)
             return [out]
         }
         #endif

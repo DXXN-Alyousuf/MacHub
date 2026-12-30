@@ -62,14 +62,15 @@ enum BlackOut {
             new.zoom = d.zoom
             return new
         }
-        // A link still holds on to the old page, with everything on it.
+        // A copied link still holds on to the old page, with everything on it. Where it leads is only sure in the old document.
         for page in pages where !hidden.contains(ObjectIdentifier(page)) {
             guard let next = places[ObjectIdentifier(page)] else { continue }
-            for link in next.annotations where link.type == "Link" {
-                guard let old = (link.action as? PDFActionGoTo)?.destination ?? link.destination else { continue }
-                next.removeAnnotation(link)
-                guard let to = moved(old) else { continue }
-                let fresh = PDFAnnotation(bounds: link.bounds, forType: .link, withProperties: nil)
+            func goal(_ a: PDFAnnotation) -> PDFDestination? { a.type == "Link" ? (a.action as? PDFActionGoTo)?.destination ?? a.destination : nil }
+            let inside = page.annotations.compactMap { a in goal(a).map { (box: a.bounds, to: $0) } }
+            for link in next.annotations where link.type == "Link" && (goal(link) != nil || link.action is PDFActionGoTo || inside.contains { $0.box == link.bounds }) { next.removeAnnotation(link) }
+            for link in inside {
+                guard let to = moved(link.to) else { continue }
+                let fresh = PDFAnnotation(bounds: link.box, forType: .link, withProperties: nil)
                 fresh.action = PDFActionGoTo(destination: to)
                 next.addAnnotation(fresh)
             }

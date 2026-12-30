@@ -99,6 +99,19 @@ import UniformTypeIdentifiers
         #expect(try String(contentsOf: try Converter.convert(good, to: "txt")[0], encoding: .utf8).contains("Hello"))
     }
 
+    /// One line of a million letters: every word must be in the PDF, on as many pages as the same words take in short lines.
+    @Test func aVeryLongLineFillsManyPages() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "long.txt"), started = Date()
+        try (0..<100_000).map { "w\($0)" }.joined(separator: " ").write(to: file, atomically: true, encoding: .utf8)
+        let made = try Converter.convert(file, to: "pdf")[0]
+        #expect(Date().timeIntervalSince(started) < 90)
+        let doc = try #require(PDFDocument(url: made)), text = (0..<doc.pageCount).compactMap { doc.page(at: $0)?.string }.joined(separator: "\n")
+        let found = text.split { $0.isWhitespace }.map(String.init)
+        #expect(found == (0..<100_000).map { "w\($0)" }, "\(found.count) words on \(doc.pageCount) pages")
+        #expect((140...300).contains(doc.pageCount), "\(doc.pageCount)")
+    }
+
     /// "Stop" also ends a tool that Mac Hub has started.
     @Test func stoppingEndsTheTool() async throws {
         let started = Date(), job = Task { try await OwnThread.run { _ = try DataDocs.run("/bin/sleep", ["60"]) } }

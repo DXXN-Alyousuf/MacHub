@@ -1,6 +1,7 @@
 import AppKit
 import CoreText
 import Foundation
+import os
 
 /// Text documents: Word, RTF, HTML, Markdown, PDF text. Uses the AppKit text engine, so HTML import and export
 /// run on the main thread.
@@ -10,15 +11,24 @@ enum TextDocs {
     /// Some damaged RTF and Word files keep the readers of macOS busy for ever, or crash them. They have to work on the main thread, where that would be the end of
     /// all of Mac Hub. So a process of its own, with the same readers in it, has to get through the file first.
     static func check(_ url: URL) throws {
-        let ext = url.pathExtension.lowercased(), size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        let ext = url.pathExtension.lowercased(), real = URL(fileURLWithPath: FFmpeg.realPath(url))      // the file itself, not a link to it
+        let about = try? real.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]), size = about?.fileSize ?? 0
         guard Converter.kind(of: url) == .richText, !["html", "htm", "xhtml"].contains(ext) else { return }
+        // Looking at a file, its text and a conversion of it all come here. One long wait is enough.
+        let key = "\(real.path) \(size) \(about?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+        if endless.withLock({ $0.contains(key) }) { throw damaged(url) }
         let p = Process(), format = ["docx": "docx", "docm": "docx", "dotx": "docx", "dotm": "docx", "odt": "odt", "ott": "odt", "doc": "doc", "dot": "doc"][ext]
         p.executableURL = URL(fileURLWithPath: "/usr/bin/textutil")
         p.arguments = ["-convert", "txt", "-stdout", "-noload"] + (format.map { ["-format", $0] } ?? []) + ["--", url.path]
         (p.standardInput, p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
-        do { try DataDocs.finish(p, limit: 20 + Double(size) / 500_000) } catch is Converter.Failure { throw damaged(url) }
+        do { try DataDocs.finish(p, limit: 20 + Double(size) / 500_000) } catch is Converter.Failure {
+            endless.withLock { _ = $0.insert(key) }
+            throw damaged(url)
+        }
         if p.terminationReason == .uncaughtSignal { throw damaged(url) }
     }
+
+    private static let endless = OSAllocatedUnfairLock(initialState: Set<String>())
 
     private static func damaged(_ url: URL) -> Converter.Failure { Converter.Failure(message: "\(url.lastPathComponent) is damaged and can't be read") }
 
@@ -95,17 +105,17 @@ enum TextDocs {
         }
     }
 
-    /// A PDF with pages (US Letter, 54 pt margins), with the pictures and tables of the text. Main thread only.
+    /// A PDF with pages (US Letter, 54 pt margins), with the pictures and tables of the text.
     static func pdf(_ attr: NSAttributedString, to out: URL, wide: Bool = false) throws {
         guard attr.length > 0 else { throw Converter.Failure(message: "The document is empty") }
         var box = wide ? CGRect(x: 0, y: 0, width: 792, height: 612) : CGRect(x: 0, y: 0, width: 612, height: 792)
         let area = NSSize(width: box.width - 108, height: box.height - 108)
         guard let ctx = CGContext(out as CFURL, mediaBox: &box, nil) else { throw Converter.Failure(message: "Couldn't create the PDF") }
-        let storage = NSTextStorage(attributedString: fitted(attr, to: area)), layout = NSLayoutManager()
+        let storage = NSTextStorage(attributedString: broken(fitted(attr, to: area), width: area.width)), layout = NSLayoutManager()
         storage.addLayoutManager(layout)
         // Black on white, also when the Mac is dark.
         (NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()).performAsCurrentDrawingAppearance {
-            for _ in 0..<20_000 {
+            for _ in 0..<20_000 where !Task.isCancelled {
                 let page = NSTextContainer(size: area)
                 page.lineFragmentPadding = 0
                 layout.addTextContainer(page)
@@ -124,6 +134,39 @@ enum TextDocs {
             }
         }
         ctx.closePDF()
+        try Task.checkCancellation()
+    }
+
+    /// For each line, macOS measures its whole paragraph again. With millions of letters in one (a log, a packed script) that takes many minutes, so such a paragraph is
+    /// cut into its lines here.
+    private static func broken(_ attr: NSAttributedString, width: CGFloat) -> NSAttributedString {
+        let all = attr.string as NSString
+        var cuts: [Int] = [], start = 0
+        while start < all.length {
+            let part = all.paragraphRange(for: NSRange(location: start, length: 0)), end = NSMaxRange(part)
+            start = end
+            guard part.length > 5000 else { continue }
+            let style = attr.attribute(.paragraphStyle, at: part.location, effectiveRange: nil) as? NSParagraphStyle
+            guard style?.textBlocks.isEmpty ?? true else { continue }       // in a table
+            let room = max(width - (style?.headIndent ?? 0) + min(style?.tailIndent ?? 0, 0), 36)
+            var at = part.location
+            while at < end {
+                let piece = NSRange(location: at, length: min(4000, end - at)), setter = CTTypesetterCreateWithAttributedString(attr.attributedSubstring(from: piece))
+                var done = 0
+                while done < piece.length {
+                    let next = done + max(1, CTTypesetterSuggestLineBreak(setter, done, Double(room)))
+                    // The last line of this piece goes on in the next one.
+                    if next >= piece.length, NSMaxRange(piece) < end, done > 0 { break }
+                    done = next
+                    if at + done < end { cuts.append(at + done) }
+                }
+                at += done
+            }
+        }
+        guard !cuts.isEmpty else { return attr }
+        let text = NSMutableAttributedString(attributedString: attr)
+        for cut in cuts.reversed() { text.insert(NSAttributedString(string: "\n", attributes: attr.attributes(at: cut - 1, effectiveRange: nil)), at: cut) }
+        return text
     }
 
     /// Pictures wider or higher than the page would be cut off, or stop the text.

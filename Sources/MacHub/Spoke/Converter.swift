@@ -554,8 +554,9 @@ enum Converter {
             if target == "html" { try page.write(to: out, atomically: true, encoding: .utf8) } else { try Book.epub(title: title, body: page).write(to: out) }
             return out
         }
-        try TextDocs.check(input)
-        try onMain { try TextDocs.write(try TextDocs.load(input), as: target, to: out, title: title) }
+        let text = try TextDocs.loadSafely(input)
+        // Hundreds of pages take a while. Mac Hub must go on meanwhile.
+        if target == "pdf" { try TextDocs.pdf(text, to: out) } else { try onMain { try TextDocs.write(text, as: target, to: out, title: title) } }
         return out
     }
 
