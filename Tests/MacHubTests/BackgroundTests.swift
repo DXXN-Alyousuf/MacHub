@@ -156,7 +156,7 @@ private func save(_ image: CGImage, to url: URL, _ type: UTType, orientation: In
     #expect(full[0] > 240 && full[2] < 15 && full[3] == 255)
 }
 
-/// A version 7 file, as 2.0 and 2.1 wrote it: only the editor is new, and tools the user removed stay away.
+/// A version 7 file, as 2.0 and 2.1 wrote it: only the editors are new, and tools the user removed stay away.
 @Test func upgradeAddsTheBackgroundEditorOnly() throws {
     let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
     var old = Config.sample

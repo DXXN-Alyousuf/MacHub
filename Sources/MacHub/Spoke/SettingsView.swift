@@ -127,7 +127,7 @@ struct SettingsSidebar: View {
                     row(.wheel(w.id), w.isToolWheel ? "wrench.and.screwdriver" : "circle.hexagongrid", VStack(alignment: .leading, spacing: 1) {
                         Text(w.name)
                         Text(w.isToolWheel ? "Tools · \(w.wedges.count)"
-                                           : "\(w.trigger.symbols.isEmpty ? "No trigger" : "Hold " + w.trigger.symbols) · \(w.wedges.count)")
+                                           : "\(Self.held(w)) · \(w.wedges.count)")
                             .font(.caption).opacity(0.7)
                     })
                 }
@@ -135,6 +135,11 @@ struct SettingsSidebar: View {
             }
         }
         .listStyle(.sidebar).scrollContentBackground(.hidden)
+    }
+
+    private static func held(_ w: Wheel) -> String {
+        let keys = w.triggers.map(\.symbols).filter { !$0.isEmpty }
+        return keys.isEmpty ? "No keys" : "Hold " + keys.joined(separator: " or ")
     }
 
     private var canRemove: Bool {
@@ -213,11 +218,10 @@ struct WheelEditor: View {
                     Text("Another wheel has this name. Wheels need different names to be included in each other.")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                ModifierPicker(title: "Opens when you hold", mods: wheel.trigger)
-                ModifierPicker(title: "Also opens alone with", mods: altBinding(wheel))
+                KeyList(title: "Opens when you drag and hold", add: "Add Other Keys", keys: wheel.triggers)
                 Text(wheel.wrappedValue.isToolWheel
-                     ? "A tool wheel needs no files. It opens from the hotkey when nothing is selected in Finder. Press the hotkey again to close it."
-                     : "Wheels sharing a trigger are cycled by tapping it again. Favourites is first, so it opens first.")
+                     ? "A tool wheel needs no files. It opens from the hotkey when nothing is selected in Finder. Press the hotkey again to close it. The hotkey is under General."
+                     : "One key or several together, and as many combinations as you like. If wheels share the same keys, tap them again to go to the next wheel.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Card(title: "Also include wedges from") {
@@ -322,11 +326,6 @@ struct WheelEditor: View {
         catch { store.message = error.localizedDescription }
     }
 
-    private func altBinding(_ wheel: Binding<Wheel>) -> Binding<[Mod]> {
-        Binding(get: { wheel.wrappedValue.altTriggers?.first ?? [] },
-                set: { wheel.wrappedValue.altTriggers = $0.isEmpty ? nil : [$0] })
-    }
-
     private func includeBinding(_ wheel: Binding<Wheel>, _ name: String) -> Binding<Bool> {
         Binding(get: { wheel.wrappedValue.include?.contains(name) ?? false },
                 set: { on in
@@ -335,6 +334,27 @@ struct WheelEditor: View {
                     if on { list.append(name) }
                     wheel.wrappedValue.include = list.isEmpty ? nil : list
                 })
+    }
+}
+
+/// Any number of key combinations, each on its own line.
+struct KeyList: View {
+    let title: String
+    let add: String
+    @Binding var keys: [[Mod]]
+
+    var body: some View {
+        // By position: a combination has no name, and two can be the same while they are being chosen.
+        ForEach(Array(keys.indices), id: \.self) { i in
+            HStack(spacing: 8) {
+                ModifierPicker(title: i == 0 ? title : "or", mods: Binding(
+                    get: { keys.indices.contains(i) ? keys[i] : [] }, set: { if keys.indices.contains(i) { keys[i] = $0 } }))
+                Button { if keys.indices.contains(i) { keys.remove(at: i) } } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("Remove these keys").accessibilityLabel("Remove these keys")
+            }
+        }
+        Button(keys.isEmpty ? title + "…" : add) { keys.append([]) }.disabled(keys.contains([]))
     }
 }
 
@@ -533,6 +553,18 @@ struct GeneralPane: View {
                 ShortcutRow(shortcut: .finder)
                 Text("Opens the wheel for the current Finder selection, or the Tools wheels when nothing is selected. Asks for Automation permission once.")
                     .font(.caption).foregroundStyle(.secondary)
+                KeyList(title: "Tap keys together", add: "Add Other Keys", keys: Binding(
+                    get: { store.config.keysAlone ?? [] }, set: { store.config.keysAlone = $0 }))
+                Text("Press two or more of these keys together and let go, without another key: it does the same as the hotkey.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !(store.config.keysAlone ?? []).filter({ $0.count > 1 }).isEmpty, !AXIsProcessTrusted() {
+                    HStack {
+                        Label("Needs Accessibility, so that Mac Hub can see these keys in other apps.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                        Spacer()
+                        Button("Allow…") { Task { await Permission.accessibility.request() } }
+                    }
+                }
             }
             Card(title: "Configuration", symbol: "doc.text") {
                 HStack {

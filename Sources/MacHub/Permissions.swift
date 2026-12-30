@@ -30,7 +30,7 @@ enum Permission: String, CaseIterable, Identifiable {
     }
     var purpose: String {
         switch self {
-        case .accessibility: "Pastes dictated and cleaned text, scrolls during a scrolling capture, and clicks for the auto clicker."
+        case .accessibility: "Pastes dictated and cleaned text, scrolls during a scrolling capture, clicks for the auto clicker, and opens the wheels with keys alone, such as ⌘⇧."
         case .screen: "Scrolling captures, QR codes and copying text from the screen. Restart Mac Hub after you allow it."
         case .microphone: "Dictation."
         case .camera: "The Mirror tool."

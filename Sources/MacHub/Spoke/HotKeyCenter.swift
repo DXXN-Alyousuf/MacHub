@@ -8,7 +8,7 @@ final class HotKeyCenter {
     private var releases: [UInt32: () -> Void] = [:]
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var keys: [UInt32: (code: UInt32, mods: UInt32)] = [:]
-    private var paused = false
+    private(set) var paused = false
     private var nextID: UInt32 = 1
     private var installed = false
 

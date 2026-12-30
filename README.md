@@ -89,6 +89,8 @@ With your own [OpenRouter](https://openrouter.ai) API key, an online model can r
 | Shortcut | Action |
 |---|---|
 | Drag files + hold ⌘ | Open the file wheel |
+| Drag files + hold ⇧ | Open the Convert wheel |
+| Tap ⌘⇧ together | The same as ⌃⌥Space, without another key (needs Accessibility) |
 | ⌃⌥Space | Open the wheel for the Finder selection, or the Tools wheels if nothing is selected. Press it again to close |
 | ⌥Space (hold) | Dictate |
 | ⌃⌥S | Scrolling capture (Return stops it) |

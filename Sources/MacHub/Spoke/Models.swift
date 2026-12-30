@@ -224,16 +224,20 @@ struct Wedge: Codable, Identifiable, Equatable {
     ]
     static let formatIcons: [String: String] = {
         var m: [String: String] = [:]
-        for e in ["png", "jpeg", "heic", "tiff", "gif", "bmp", "avif", "jp2", "ico", "icns", "tga", "psd", "exr"] { m[e] = "photo" }
-        for e in ["rtf", "rtfd", "docx", "odt"] { m[e] = "doc.text" }
-        for e in ["xlsx", "csv", "tsv"] { m[e] = "tablecells" }
-        for e in ["obj", "stl", "ply", "usdc", "usda", "usdz", "abc", "dae"] { m[e] = "cube" }
-        for e in ["m4a", "wav", "flac", "aiff", "caf", "aac", "alac", "m4r"] { m[e] = "waveform" }
-        for e in ["mp4", "mov", "m4v", "hevc", "720p", "1080p", "480p"] { m[e] = "film" }
+        for e in ["png", "jpeg", "heic", "tiff", "gif", "bmp", "avif", "jp2", "ico", "icns", "tga", "psd", "exr", "webp", "jxl", "ppm", "qoi", "pcx"] { m[e] = "photo" }
+        for e in ["rtf", "rtfd", "docx", "doc", "odt", "webarchive"] { m[e] = "doc.text" }
+        for e in ["xlsx", "ods", "csv", "tsv"] { m[e] = "tablecells" }
+        for e in ["obj", "stl", "ply", "usdc", "usda", "usdz", "abc", "dae", "3mf", "glb"] { m[e] = "cube" }
+        for e in ["m4a", "wav", "flac", "aiff", "caf", "aac", "alac", "m4r", "mp3", "ogg", "opus", "wma", "ac3"] { m[e] = "waveform" }
+        for e in ["mp4", "mov", "m4v", "hevc", "720p", "1080p", "480p", "webm", "mkv", "avi", "wmv", "mpg", "flv", "ts", "3gp"] { m[e] = "film" }
         m["svg"] = "scribble.variable"; m["pdf"] = "doc.richtext"; m["txt"] = "text.alignleft"; m["md"] = "doc.plaintext"
         m["html"] = "chevron.left.forwardslash.chevron.right"; m["xml"] = "chevron.left.forwardslash.chevron.right"
         m["json"] = "curlybraces"; m["yaml"] = "list.bullet.indent"; m["plist"] = "list.bullet.rectangle"
-        m["srt"] = "captions.bubble"; m["vtt"] = "captions.bubble"; m["extract"] = "archivebox"
+        for e in ["srt", "vtt", "ass", "sbv", "lrc"] { m[e] = "captions.bubble" }
+        for e in ["extract", "zip", "7z", "tgz", "txz"] { m[e] = "archivebox" }
+        for e in ["ttf", "otf", "woff"] { m[e] = "textformat" }
+        for e in ["jsonl", "toml", "ini"] { m[e] = "curlybraces" }
+        m["epub"] = "book"; m["cbz"] = "book"
         return m
     }()
 }
@@ -246,8 +250,16 @@ struct Wheel: Codable, Identifiable, Equatable {
     var wedges: [Wedge]
     /// Names of other wheels whose wedges are added to this one's ring.
     var include: [String]?
-    /// Extra triggers that open ONLY this wheel (handy shortcuts).
+    /// More keys that open this wheel during a drag.
     var altTriggers: [[Mod]]?
+    /// Every combination of keys, in the order of the settings.
+    var triggers: [[Mod]] {
+        get { [trigger] + (altTriggers ?? []) }
+        set {
+            trigger = newValue.first ?? []
+            altTriggers = newValue.count > 1 ? Array(newValue.dropFirst()) : nil
+        }
+    }
     /// Filled in at runtime from `include`.
     var extraRings: [[Wedge]] = []
 
@@ -273,6 +285,8 @@ struct Wheel: Codable, Identifiable, Equatable {
 struct Config: Codable, Equatable {
     var schema: Int?
     var finderHotkey: HotKeySpec?
+    /// Modifier keys that do the same when they are tapped together, without another key.
+    var keysAlone: [[Mod]]?
     var wheelScale: Double?
     var shelfEnabled: Bool?
     var haptics: Bool?
@@ -288,6 +302,7 @@ struct Config: Codable, Equatable {
         return Config(
             schema: currentSchema,
             finderHotkey: HotKeySpec(modifiers: [.control, .option], key: "space"),
+            keysAlone: [[.shift, .command]],
             wheelScale: 1, shelfEnabled: true, haptics: true,
             wheels: [
                 Wheel(name: "Favourites", trigger: [.command], wedges: [
@@ -309,8 +324,10 @@ struct Config: Codable, Equatable {
     /// The formats that don't fit on the Convert wheel.
     static var moreFormatsWheel: Wheel {
         Wheel(name: "More formats", trigger: [.command],
-              wedges: [Wedge(type: "autoConvert", params: ["limit": "12", "offset": "12"])], altTriggers: [[.shift, .option]])
+              wedges: [Wedge(type: "autoConvert", params: ["limit": "24", "offset": "12"])], altTriggers: [[.shift, .option]])
     }
+    /// What it had before version 2.2.
+    static let oldMoreFormats = [Wedge(type: "autoConvert", params: ["limit": "12", "offset": "12"])]
 
     /// Wheels added by migrations (older configs get them appended).
     static var addedWheels: [Wheel] { [moreFormatsWheel] + toolWheels }

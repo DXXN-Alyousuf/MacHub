@@ -9,7 +9,7 @@ final class ConfigStore {
     var lastError: String?
     var message: String?
     var enabled: Bool {
-        didSet { UserDefaults.standard.set(enabled, forKey: "enabled") }
+        didSet { UserDefaults.standard.set(enabled, forKey: "enabled"); MainActor.assumeIsolated { KeysAlone.shared.update() } }
     }
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var knownModDate: Date?
@@ -62,6 +62,11 @@ final class ConfigStore {
                     cfg.wheels[i].wedges += new.filter { new in !cfg.wheels[i].wedges.contains { $0.params?["name"] == new.params?["name"] } }
                 }
                 for w in missing where !cfg.wheels.contains(where: { $0.name == w.name }) { cfg.wheels.append(w) }
+                if old < 8 {
+                    cfg.keysAlone = Config.sample.keysAlone
+                    // There are more formats now. A number that the user chose stays.
+                    for i in cfg.wheels.indices where cfg.wheels[i].wedges.map(\.signature) == Config.oldMoreFormats.map(\.signature) { cfg.wheels[i].wedges = Config.moreFormatsWheel.wedges }
+                }
                 cfg.schema = Config.currentSchema
                 config = cfg
                 save()

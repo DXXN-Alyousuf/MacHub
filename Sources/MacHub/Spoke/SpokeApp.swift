@@ -46,11 +46,13 @@ import AppKit
         let store = ConfigStore.shared
         store.onChange = { [weak self] in
             self?.registerFinderHotKey()
+            KeysAlone.shared.update()
             if let problem = store.lastError { Toast.show(problem, ok: false) }
         }
         store.load()
         monitor.start()
         registerFinderHotKey()
+        KeysAlone.shared.update()
         StatusMenu.shared.install(quill: quill)
         ScrollShot.shared.start()
         quill.start()
