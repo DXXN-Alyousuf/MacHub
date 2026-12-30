@@ -16,10 +16,11 @@ final class ClickRig {
     var unregistered: [UInt32] = []
     var onClick: ((Int) -> Void)?
     var onSay: ((String) -> Void)?
+    var onLook: (() -> Void)?
 
     lazy var clicker = AutoClicker(
         click: { [unowned self] p in self.clicks.append(p); self.onClick?(self.clicks.count) },
-        pointer: { [unowned self] in self.pointer },
+        pointer: { [unowned self] in defer { self.onLook?() }; return self.pointer },
         trusted: { [unowned self] in self.trusted },
         prompt: { [unowned self] in self.prompts += 1 },
         tick: 0.01,
@@ -128,11 +129,11 @@ final class ClickRig {
 
 @MainActor @Test func slowClickingNoticesTheMouseAtOnce() async {
     let rig = ClickRig()
+    // The mouse moves right after the clicker has looked where to click, however busy this Mac is.
+    rig.onLook = { [unowned rig] in rig.pointer.x += 50 }
     rig.clicker.toggle(params: ["speed": "0.1", "count": "5"])   // one click every 10 seconds
-    try? await Task.sleep(for: .milliseconds(200))
-    rig.pointer.x += 50
-    let moved = Date()
-    await rig.waitUntilStopped()
+    await rig.waitUntilStopped()      // gives up before the first click would come
+    #expect(!rig.clicker.isRunning)
     #expect(rig.clicks.isEmpty)
-    #expect(Date().timeIntervalSince(moved) < 1)
+    #expect(rig.pointer.x == 200)      // the spot, then one look
 }

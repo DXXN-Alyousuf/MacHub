@@ -14,7 +14,8 @@ import Testing
                 for x in stride(from: -g.rim, through: g.rim, by: 9) {
                     for y in stride(from: -g.rim, through: g.rim, by: 9) where slice.contains(CGPoint(x: x, y: y)) {
                         let hit = g.index(dx: x, dy: -y)
-                        #expect(hit == i || hit == nil && abs(hypot(x, y) - g.inner) < 1)      // SwiftUI rounds curves by up to half a point
+                        #expect(hit == i || hit == nil && abs(hypot(x, y) - g.inner) < 1,      // SwiftUI rounds curves by up to half a point
+                                "\(count) slices at \(scale): \(x), \(y) is \(hypot(x, y)) from the middle, the edge is \(g.inner), slice \(i), hit \(String(describing: hit))")
                     }
                 }
             }

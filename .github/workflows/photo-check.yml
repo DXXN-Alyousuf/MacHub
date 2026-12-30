@@ -1,0 +1,63 @@
+# Temporary: tries the Background Editor on real photos (CC0, from scikit-image) and keeps the pictures. Goes before the release.
+name: Photo check
+on:
+  push:
+    branches: ["claude/**"]
+permissions:
+  contents: read
+jobs:
+  photos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift build
+      - name: Photos
+        run: |
+          mkdir -p out && cd out
+          for f in chelsea coffee; do curl -sSfL "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/$f.png" -o "$f.png"; done
+          python3 -m venv ../.venv && ../.venv/bin/pip -q install pillow
+          ../.venv/bin/python - <<'PY'
+          from PIL import Image
+          cat, cup = Image.open("chelsea.png").convert("RGB"), Image.open("coffee.png").convert("RGB")
+          cup = cup.resize((450, 300))
+          two = Image.new("RGB", (901, 300)); two.paste(cat, (0, 0)); two.paste(cup, (451, 0))
+          two.resize((1802, 600)).save("two.jpg", quality=95)
+          # Stored lying down, with the tag that a phone writes for a standing photo.
+          exif = Image.Exif(); exif[0x0112] = 6
+          cat.rotate(90, expand=True).save("phone.jpg", quality=95, exif=exif)
+          PY
+      - name: Try it
+        run: |
+          bin="$PWD/.build/debug/MacHub"; cd out; failed=0
+          try() { echo "== $*"; ( "$bin" "$@" & p=$!; ( sleep 120; kill $p 2>/dev/null ) & w=$!; wait $p; s=$?; kill $w 2>/dev/null; echo "exit $s"; exit $s ) || failed=1; }
+          for f in chelsea.png phone.jpg two.jpg; do try --remove-bg "$PWD/$f"; done
+          try --render-editor "$PWD/ui-two.png" "$PWD/two.jpg"
+          try --render-editor "$PWD/ui-keep.png" "$PWD/phone.jpg" --keep --dark
+          try --render-editor "$PWD/ui-blur.png" "$PWD/chelsea.png" --blur
+          try --render-editor "$PWD/ui-colour.png" "$PWD/chelsea.png" --colour --dark
+          try --render "$PWD/wheel-images.png" 5 --file "$PWD/two.jpg"
+          ls -la; exit $failed
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: photos
+          path: out
+
+  formats:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift .github/probe/formats.swift
+      - run: afconvert -hf || true
+      - run: |
+          /usr/bin/tar --version
+          mkdir t && echo hi > t/a.txt
+          for f in 7z zip tar.gz tar.xz tar.zst tar.bz2 iso cpio; do /usr/bin/tar -a -cf "x.$f" t && /usr/bin/tar -tf "x.$f" >/dev/null && echo "tar $f ok" || echo "tar $f no"; done
+          textutil -help 2>&1 | grep -i 'txt\|fmt' || true
+          ls /usr/bin | grep -i 'zstd\|xz\|brotli\|sips\|qlmanage\|hdiutil\|avconvert\|tiffutil' || true

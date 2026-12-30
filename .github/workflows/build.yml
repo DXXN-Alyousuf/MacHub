@@ -15,13 +15,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  test:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Test
         run: swift test
+
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
       - name: Build
         run: ./build.sh
       - uses: actions/upload-artifact@v5
@@ -32,7 +38,7 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
