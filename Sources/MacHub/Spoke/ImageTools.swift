@@ -65,6 +65,7 @@ enum ImageTools {
               CGImageSourceCreateImageAtIndex(src, 0, nil) != nil else {
             throw Converter.Failure(message: "\(input.lastPathComponent) isn't an image")
         }
+        try Converter.checkSize(src, input.lastPathComponent)
         return src
     }
 

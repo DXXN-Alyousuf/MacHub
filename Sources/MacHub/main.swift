@@ -11,6 +11,20 @@ import UniformTypeIdentifiers
 //   Spoke --convert <file> <format>     Spoke --targets <file>     Spoke --calc "<sum>"
 //   Spoke --render <png> [wheel#] [--no-files] [--dragging]    (draws the wheel; --no-files = the tool wheels)
 let args = CommandLine.arguments
+
+/// A picture of the real window, because that has the parts in it that other processes draw. Where the screen can't be read, the window draws itself.
+@MainActor func picture(of window: NSWindow, to path: String) {
+    let shot = Process()
+    shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    shot.arguments = ["-x", "-o", "-l\(window.windowNumber)", path]
+    try? shot.run()
+    shot.waitUntilExit()
+    guard !FileManager.default.fileExists(atPath: path), let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    print("drawn without the screen")
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+}
+
 if args.count == 3, args[1] == "--speech-helper" {
     SpeechHelper.serve(args[2])      // not a test: Mac Hub starts this copy of itself for dictation
 } else if args.contains("--hotkeys") {
@@ -218,9 +232,10 @@ if args.count == 3, args[1] == "--speech-helper" {
     // Debug: draw the Background Editor with a photo in it to a PNG. Optional: --keep (the Keep brush), --blur or --colour (a new background), --dark
     _ = NSApplication.shared
     DispatchQueue.main.async {
-        let editor = BackgroundEditor.shared, win = editor.makeWindow(), host = win.contentView!
+        let editor = BackgroundEditor.shared, win = editor.makeWindow()
         win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
-        win.orderBack(nil)
+        win.center()
+        win.orderFrontRegardless()
         editor.open(URL(fileURLWithPath: args[i + 2]))
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
             MainActor.assumeIsolated {
@@ -230,11 +245,7 @@ if args.count == 3, args[1] == "--speech-helper" {
                 if args.contains("--colour") { editor.colour = .orange; editor.use(.colour) }
                 timer.invalidate()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    host.layoutSubtreeIfNeeded()
-                    if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-                        host.cacheDisplay(in: host.bounds, to: rep)
-                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
-                    }
+                    MainActor.assumeIsolated { picture(of: win, to: args[i + 1]) }
                     exit(editor.small == nil ? 1 : 0)
                 }
             }
@@ -246,7 +257,7 @@ if args.count == 3, args[1] == "--speech-helper" {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
     DispatchQueue.main.async {
-        let desk = FileDesk.shared, win = desk.makeWindow(), host = win.contentView!
+        let desk = FileDesk.shared, win = desk.makeWindow()
         win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
         win.center()
         win.orderFrontRegardless()
@@ -258,17 +269,7 @@ if args.count == 3, args[1] == "--speech-helper" {
                     guard desk.status == nil else { return }
                     timer.invalidate()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                        // A picture of the real window has the parts in it that other processes draw.
-                        let shot = Process()
-                        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                        shot.arguments = ["-x", "-o", "-l\(win.windowNumber)", args[i + 1]]
-                        try? shot.run()
-                        shot.waitUntilExit()
-                        if !FileManager.default.fileExists(atPath: args[i + 1]), let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-                            print("drawn without the screen")
-                            host.cacheDisplay(in: host.bounds, to: rep)
-                            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
-                        }
+                        MainActor.assumeIsolated { picture(of: win, to: args[i + 1]) }
                         if let problem = desk.problem { print("PROBLEM \(problem)") }
                         fflush(stdout)
                         exit(file != nil && desk.problem != nil ? 1 : 0)

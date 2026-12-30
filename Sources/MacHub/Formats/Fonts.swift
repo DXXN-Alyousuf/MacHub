@@ -11,7 +11,8 @@ enum Fonts {
         guard !found.isEmpty else { throw Converter.Failure(message: "\(input.lastPathComponent) isn't a readable font") }
         return try found.prefix(64).map { d in
             let font = CTFontCreateWithFontDescriptor(d, 12, nil)
-            let tags = (CTFontCopyAvailableTables(font, []) as? [NSNumber] ?? []).map(\.uint32Value)
+            // This list holds bare numbers, no objects: read as objects, it crashes.
+            let list = CTFontCopyAvailableTables(font, []), tags = (0..<(list.map { CFArrayGetCount($0) } ?? 0)).map { UInt32(truncatingIfNeeded: UInt(bitPattern: CFArrayGetValueAtIndex(list, $0))) }
             let tables = tags.compactMap { t in CTFontCopyTable(font, t, []).map { (tag: t, data: $0 as Data) } }.sorted { $0.tag < $1.tag }
             let curves = tables.contains { $0.tag == 0x4346_4620 || $0.tag == 0x4346_4632 }      // "CFF " and "CFF2": PostScript outlines
             guard tables.contains(where: { $0.tag == 0x6865_6164 }) else { throw Converter.Failure(message: "\(input.lastPathComponent) isn't a readable font") }

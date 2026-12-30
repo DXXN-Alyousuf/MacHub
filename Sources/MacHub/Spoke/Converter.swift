@@ -216,6 +216,8 @@ enum Converter {
     static func convert(_ input: URL, to target: String) throws -> [URL] {
         if place != nil { return try make(input, target) }
         let fm = FileManager.default, dir = input.deletingLastPathComponent()
+        guard fm.fileExists(atPath: input.path) else { throw Failure(message: "\(input.lastPathComponent) isn't there any more") }
+        guard fm.isReadableFile(atPath: input.path) else { throw Failure(message: "Mac Hub isn't allowed to read \(input.lastPathComponent)") }
         guard access(dir.path, W_OK) == 0 else { throw Failure(message: "Mac Hub can't write into the folder “\(dir.lastPathComponent)”") }
         let work = try DataDocs.tempDir(beside: input)
         defer { try? fm.removeItem(at: work) }
@@ -320,7 +322,10 @@ enum Converter {
 
     /// Gives the file itself, or a PNG of it when only FFmpeg can read it.
     static func withReadablePicture<T>(_ input: URL, _ work: (URL) throws -> T) throws -> T {
-        if let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0, CGImageSourceCopyPropertiesAtIndex(src, 0, nil) != nil { return try work(input) }
+        if let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0, CGImageSourceCopyPropertiesAtIndex(src, 0, nil) != nil {
+            try checkSize(src, input.lastPathComponent)
+            return try work(input)
+        }
         let dir = try DataDocs.tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let png = dir.appendingPathComponent("picture.png")
@@ -328,6 +333,15 @@ enum Converter {
         catch { throw Failure(message: "\(input.lastPathComponent) isn't a readable image") }
         return try $original.withValue(original ?? input) { try work(png) }
     }
+
+    /// A few bytes can claim to be a picture of 60,000 × 60,000, and each million pixels takes 4 MB, several times over.
+    static func checkSize(_ src: CGImageSource, _ name: String) throws {
+        guard let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int else { return }
+        if Double(w) * Double(h) > 400_000_000 { throw Failure(message: "\(name) is too big: \(w) × \(h) pixels") }
+    }
+
+    /// Without this, a TIFF is as big as its pixels.
+    private static func extras(_ type: UTType) -> CFDictionary? { type == .tiff ? [kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFCompression: 5]] as CFDictionary : nil }      // 5 is LZW
 
     /// .svgz is a packed .svg.
     static func svgData(_ input: URL) throws -> Data {
@@ -385,7 +399,7 @@ enum Converter {
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, type.identifier as CFString, 1, nil) else {
             throw Failure(message: "This Mac can't write \(displayTitle(target))")
         }
-        CGImageDestinationAddImageFromSource(dest, src, 0, nil)
+        CGImageDestinationAddImageFromSource(dest, src, 0, extras(type))
         guard CGImageDestinationFinalize(dest) else {
             try? FileManager.default.removeItem(at: out)
             throw Failure(message: "Conversion to \(displayTitle(target)) failed")
@@ -397,7 +411,7 @@ enum Converter {
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, type.identifier as CFString, 1, nil) else {
             throw Failure(message: "This Mac can't write \(type.preferredFilenameExtension ?? "that format")")
         }
-        CGImageDestinationAddImage(dest, cg, nil)
+        CGImageDestinationAddImage(dest, cg, extras(type))
         guard CGImageDestinationFinalize(dest) else { throw Failure(message: "Couldn't write image") }
         return out
     }
@@ -492,19 +506,22 @@ enum Converter {
         for i in 0..<doc.pageCount {
             if Task.isCancelled { throw CancellationError() }
             progress?(Double(i) / Double(doc.pageCount))
-            guard let page = doc.page(at: i), let (box, scale) = pageSize(page, wanted: 2) else { continue }
-            // The box is that of the page before it is turned.
-            let turned = page.rotation % 180 != 0, w = Int((turned ? box.height : box.width) * scale), h = Int((turned ? box.width : box.height) * scale)
-            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
-            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
-            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            ctx.scaleBy(x: scale, y: scale)
-            page.draw(with: .cropBox, to: ctx)
-            guard let cg = ctx.makeImage() else { continue }
-            let out = outputURL(for: input, ext: ext, suffix: doc.pageCount > 1 ? " p\(i + 1)" : "")
-            if (try? save(cg, as: ext, to: out)) != nil { outs.append(out) }
+            // Otherwise what each page took stays in memory until the last one is done.
+            autoreleasepool {
+                guard let page = doc.page(at: i), let (box, scale) = pageSize(page, wanted: 2) else { return }
+                // The box is that of the page before it is turned.
+                let turned = page.rotation % 180 != 0, w = Int((turned ? box.height : box.width) * scale), h = Int((turned ? box.width : box.height) * scale)
+                guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                ctx.scaleBy(x: scale, y: scale)
+                page.draw(with: .cropBox, to: ctx)
+                guard let cg = ctx.makeImage() else { return }
+                let out = outputURL(for: input, ext: ext, suffix: doc.pageCount > 1 ? " p\(i + 1)" : "")
+                if (try? save(cg, as: ext, to: out)) != nil { outs.append(out) }
+            }
         }
         if outs.isEmpty { throw Failure(message: "Couldn't render \(input.lastPathComponent)") }
         return outs

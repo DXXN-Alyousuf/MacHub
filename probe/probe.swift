@@ -89,3 +89,4 @@ for way in ["action", "destination", "action, pages first", "own annotation, act
         if way == "action" { print(String(decoding: data, as: UTF8.self).components(separatedBy: "\n").filter { $0.contains("/Annot") || $0.contains("/GoTo") || $0.contains("/Dest") }.prefix(12).joined(separator: "\n").prefix(1500)) }
     }
 }
+// again

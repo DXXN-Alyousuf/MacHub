@@ -50,8 +50,10 @@ import UniformTypeIdentifiers
         try "[{\"a\": 1, \"b\": [true, null, \"x\"]}, {\"a\": 2.5}]".write(to: json, atomically: true, encoding: .utf8)
         try "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,500\nBye\n".write(to: srt, atomically: true, encoding: .utf8)
         try "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><path d=\"M0 0L20 20\"/></svg>".write(to: svg, atomically: true, encoding: .utf8)
-        files += [png, wav, stl, pdf, md, csv, json, srt, svg]
-        let more: [(URL, [String])] = [(png, ["jpeg", "gif", "tiff", "bmp", "heic", "webp", "psd", "ico", "qoi"]), (wav, ["mp3", "m4a", "flac", "ogg"]), (stl, ["obj", "3mf", "glb", "ply", "usdz"]),
+        let ttf = dir.appending(path: "f.ttf")
+        try FileManager.default.copyItem(at: URL(filePath: "/System/Library/Fonts/Supplemental/Andale Mono.ttf"), to: ttf)
+        files += [png, wav, stl, pdf, md, csv, json, srt, svg, ttf]
+        let more: [(URL, [String])] = [(png, ["jpeg", "gif", "tiff", "bmp", "heic", "webp", "psd", "ico", "qoi"]), (wav, ["mp3", "m4a", "flac", "ogg"]), (stl, ["obj", "3mf", "glb", "ply", "usdz"]), (ttf, ["woff"]),
                                        (md, ["html", "rtf", "docx", "odt", "epub", "fb2"]), (csv, ["xlsx", "ods"]), (json, ["yaml", "toml", "plist", "xml"])]
         for (file, targets) in more { for t in targets where Converter.targets(for: file).contains(t) { files += (try? Converter.convert(file, to: t)) ?? [] } }
         #expect(files.count > 30)
@@ -235,7 +237,7 @@ import UniformTypeIdentifiers
             try Data("x".utf8).write(to: file)
             try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
             for url in [file, gone] {
-                for target in Converter.targets(for: url).prefix(3) { #expect(throws: (any Error).self, "\(url.lastPathComponent) → \(target)") { try Converter.convert(url, to: target) } }
+                for target in Converter.targets(for: url){ #expect(throws: (any Error).self, "\(url.lastPathComponent) → \(target)") { try Converter.convert(url, to: target) } }
                 _ = try? FilePreview.make(url, work: work)
                 _ = FilePreview.facts(url)
             }

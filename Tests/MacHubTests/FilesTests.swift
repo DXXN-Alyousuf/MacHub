@@ -210,7 +210,10 @@ extension TextEditingTests {
         for _ in 0..<3 { e.turnRight() }
         e.turnLeft(); e.mirror()
         #expect(e.crop == PhotoEdit.whole)
-        #expect(e == { var n = PhotoEdit(); n.turns = e.turns; return n }() && e.turns == 0)
+        // Left in the mirror is right without it, so this is half a turn.
+        #expect(e == { var n = PhotoEdit(); n.turns = 2; return n }())
+        out = try e.render(picture, full: size)
+        #expect(near(rgb(out, 190, 90), red) && near(rgb(out, 10, 90), green) && near(rgb(out, 10, 10), yellow))
     }
 
     @Test func theCropStaysOnItsPart() throws {
@@ -432,7 +435,7 @@ extension TextEditingTests {
         #expect(editor.doc.pageCount == 3 && first.string?.contains("TOPSECRET") == true)
         let pages = dir.appending(path: "some.pdf")
         try BlackOut.finished(editor.doc, pages: [editor.rows[1].page], clean: false).write(to: pages)
-        #expect(try !all(pages).contains("TOPSECRET"), "a link took the first page along")
+        #expect(try !all(pages).contains("(TOPSECRET) Tj"), "a link took the first page along")      // the title stays: nothing is hidden yet
         editor.add(BlackOut.box(CGRect(x: 60, y: 690, width: 250, height: 40)), to: first)
         try BlackOut.finished(editor.doc, pages: [first], clean: false).write(to: pages)
         #expect(try !all(pages).contains("TOPSECRET"), "taken out as a page of its own")
