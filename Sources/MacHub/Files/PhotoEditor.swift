@@ -379,8 +379,9 @@ final class PhotoCanvas: PictureCanvas {
     override func mouseDragged(with event: NSEvent) {
         let p = point(event)
         if let grip { return dragCrop(grip, to: share(p)) }
-        guard let kind = mark?.kind else { return }
-        if kind == .pen || kind == .highlight { mark?.points.append(pixel(p)) } else { mark?.points = [mark!.points[0], pixel(p)] }
+        guard var moving = mark else { return }
+        if moving.kind == .pen || moving.kind == .highlight { moving.points.append(pixel(p)) } else { moving.points = [moving.points[0], pixel(p)] }
+        mark = moving
         needsDisplay = true
     }
 

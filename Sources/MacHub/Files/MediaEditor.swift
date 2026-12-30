@@ -5,7 +5,8 @@ import SwiftUI
 /// What is done to a video or a sound.
 struct MediaEdit: Equatable {
     /// In seconds of the original.
-    var start = 0.0, end: Double
+    var start = 0.0
+    var end: Double
     var speed = 1.0
     var muted = false
 

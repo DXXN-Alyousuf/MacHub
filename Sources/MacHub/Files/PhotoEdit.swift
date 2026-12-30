@@ -213,7 +213,8 @@ struct PhotoEdit: Equatable {
             let ctx = try Self.canvas(picture.width, picture.height, like: picture)
             ctx.draw(coloured, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
             ctx.scaleBy(x: scale, y: scale)
-            for mark in marks { mark.draw(in: ctx, over: coloured, scale: scale) }
+            // Blocks are made of what is there by then, with the marks before them.
+            for mark in marks { mark.draw(in: ctx, over: mark.kind == .blocks ? ctx.makeImage() : nil, scale: scale) }
             guard let made = ctx.makeImage() else { throw Self.failure }
             marked = made
         }
