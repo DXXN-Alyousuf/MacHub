@@ -32,7 +32,8 @@ jobs:
       - name: FFmpeg
         run: tools/ffmpeg/build.sh
       - name: Test
-        run: swift test
+        timeout-minutes: 40
+        run: swift test --no-parallel      # the tests wait for tools that need the threads the other tests would hold
 
   build:
     runs-on: macos-26

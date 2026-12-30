@@ -62,7 +62,7 @@ enum Permission: String, CaseIterable, Identifiable {
         case .screen: CGRequestScreenCaptureAccess()
         case .microphone where before == .notAsked: _ = await AVCaptureDevice.requestAccess(for: .audio)
         case .camera where before == .notAsked: _ = await AVCaptureDevice.requestAccess(for: .video)
-        case .finder where before == .notAsked: _ = await Task.detached { Self.finderStatus(ask: true) }.value   // waits for the answer
+        case .finder where before == .notAsked: _ = await OwnThread.run { Self.finderStatus(ask: true) }   // waits for the answer
         default: break
         }
         if before == .off { NSWorkspace.shared.open(settingsURL) }

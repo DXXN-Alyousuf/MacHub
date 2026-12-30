@@ -25,22 +25,18 @@ enum ActionRunner {
             // Files arrive as "$@" (and $1, $2…); the command runs in zsh.
             jobs += 1
             Task.detached {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                p.arguments = ["-c", command, "spoke"] + urls.map(\.path)
-                let pipe = Pipe()
-                p.standardOutput = pipe
-                p.standardError = pipe
-                var ok = false
-                var out = ""
-                do {
-                    try p.run()
+                let (succeeded, out) = await OwnThread.run { () -> (Bool, String) in
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                    p.arguments = ["-c", command, "spoke"] + urls.map(\.path)
+                    let pipe = Pipe()
+                    p.standardOutput = pipe
+                    p.standardError = pipe
+                    do { try p.run() } catch { return (false, error.localizedDescription) }
                     let data = pipe.fileHandleForReading.readDataToEndOfFile()
                     p.waitUntilExit()
-                    ok = p.terminationStatus == 0
-                    out = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                } catch { out = error.localizedDescription }
-                let succeeded = ok
+                    return (p.terminationStatus == 0, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+                }
                 let line = out.split(separator: "\n").first.map(String.init) ?? (succeeded ? "Done" : "Command failed")
                 await MainActor.run { jobs -= 1; Toast.show(line, ok: succeeded) }
             }
@@ -93,7 +89,10 @@ enum ActionRunner {
                     state.withLock { $0 = progressText(u.lastPathComponent, index: i, of: urls.count, part: part) }
                 }
                 report(nil)
-                do { made += try Converter.$progress.withValue({ report($0) }) { try work(u) } } catch { errors.append(error.localizedDescription) }
+                do {
+                    let new = try await OwnThread.run { try Converter.$progress.withValue({ report($0) }) { try work(u) } }
+                    made += new
+                } catch { errors.append(error.localizedDescription) }
             }
             ticker.cancel()
             let msg = done(made, errors)

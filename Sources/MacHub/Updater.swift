@@ -59,7 +59,9 @@ enum Updater {
         let signature = String(decoding: try await get(address.appendingPathExtension("sig")), as: UTF8.self)
         let image = folder.appendingPathComponent("update.dmg")
         try await get(address).write(to: image)
-        return try unpack(image, signature: signature, key: key, version: version, bundleID: Bundle.main.bundleIdentifier ?? "", into: folder)
+        return try await OwnThread.run {
+            try unpack(image, signature: signature, key: key, version: version, bundleID: Bundle.main.bundleIdentifier ?? "", into: folder)
+        }
     }
 
     /// Nothing in the disk image is opened before its signature is right. The version inside has to be the one that was offered,

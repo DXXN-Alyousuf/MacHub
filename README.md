@@ -128,11 +128,11 @@ Wheels are stored in `~/Library/Application Support/Spoke/wheels.json`, which yo
 You need an Apple silicon Mac and Xcode 26 or later (Swift 6.2).
 
 ```bash
-swift test     # all tests
+swift test --no-parallel     # all tests
 ./build.sh     # build/Mac Hub.app and dist/MacHub-<version>.dmg
 ```
 
-The first `./build.sh` also downloads and builds FFmpeg, which takes a few minutes. For the conversion tests, run `tools/ffmpeg/build.sh` before `swift test`.
+The first `./build.sh` also downloads and builds FFmpeg, which takes a few minutes. For the conversion tests, run `tools/ffmpeg/build.sh` before `swift test --no-parallel`.
 
 The first build downloads [FluidAudio](https://github.com/FluidInference/FluidAudio), the only dependency. The app is signed ad hoc, so no Apple developer account is needed.
 
@@ -159,7 +159,7 @@ Found a problem or have an idea? [Open an issue](../../issues/new). For a proble
 - your macOS version and the Mac Hub version (Settings → General)
 - what you did, what you expected and what happened
 
-Issues are public, so leave out anything private. Pull requests are welcome; please run `swift test` first.
+Issues are public, so leave out anything private. Pull requests are welcome; please run `swift test --no-parallel` first.
 
 ## Licence and credits
 

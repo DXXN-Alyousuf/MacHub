@@ -144,12 +144,13 @@ enum Tools {
 
     private static func copyIP() {
         Task.detached {
-            var ip = ""
-            for iface in ["en0", "en1", "en2"] {
-                let out = Tools.capture("/usr/sbin/ipconfig", ["getifaddr", iface])
-                if !out.isEmpty { ip = out; break }
+            let address = await OwnThread.run { () -> String in
+                for iface in ["en0", "en1", "en2"] {
+                    let out = Tools.capture("/usr/sbin/ipconfig", ["getifaddr", iface])
+                    if !out.isEmpty { return out }
+                }
+                return ""
             }
-            let address = ip
             await MainActor.run {
                 guard !address.isEmpty else { Toast.show("No network address", ok: false); return }
                 NSPasteboard.general.clearContents()
@@ -174,14 +175,16 @@ enum Tools {
 
     static func process(_ path: String, _ args: [String], success: String?, failure: String?) {
         Task.detached {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: path)
-            p.arguments = args
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            var ok = false
-            do { try p.run(); p.waitUntilExit(); ok = p.terminationStatus == 0 } catch {}
-            let succeeded = ok
+            let succeeded = await OwnThread.run { () -> Bool in
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: path)
+                p.arguments = args
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                do { try p.run() } catch { return false }
+                p.waitUntilExit()
+                return p.terminationStatus == 0
+            }
             await MainActor.run {
                 if succeeded, let success { Toast.show(success) }
                 if !succeeded, let failure { Toast.show(failure, ok: false) }

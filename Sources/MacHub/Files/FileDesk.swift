@@ -201,7 +201,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
         loading?.cancel()
         loading = Task.detached(priority: .userInitiated) {
             let report: @Sendable (Double) -> Void = { share in Task { @MainActor in if mine == FileDesk.shared.visit { FileDesk.shared.part = share } } }
-            let result = Converter.$progress.withValue(report) { Result { try job() } }
+            let result = await OwnThread.run { Converter.$progress.withValue(report) { Result { try job() } } }
             if Task.isCancelled { return }
             await MainActor.run {
                 guard mine == FileDesk.shared.visit else { return }
@@ -218,7 +218,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
         guard let url = current?.url else { return }
         let mine = visit
         Task.detached(priority: .utility) {
-            let facts = FilePreview.facts(url)
+            let facts = await OwnThread.run { FilePreview.facts(url) }
             await MainActor.run { if mine == FileDesk.shared.visit { FileDesk.shared.facts = facts } }
         }
     }
@@ -287,12 +287,14 @@ final class FileDesk: NSObject, NSWindowDelegate {
         // Not cancelled by going to another file.
         Task.detached(priority: .userInitiated) {
             let report: @Sendable (Double) -> Void = { share in Task { @MainActor in if FileDesk.shared.saving { FileDesk.shared.part = share } } }
-            let result = Converter.$progress.withValue(report) {
-                Result { () throws -> URL in
-                    guard copy else { try SafeSave.replace(url, backup: backup, write: write); return url }
-                    let out = Converter.uniqueURL(dir: url.deletingLastPathComponent(), base: url.deletingPathExtension().lastPathComponent + " (edited)", ext: ext)
-                    try SafeSave.create(out, write: write)
-                    return out
+            let result = await OwnThread.run {
+                Converter.$progress.withValue(report) {
+                    Result { () throws -> URL in
+                        guard copy else { try SafeSave.replace(url, backup: backup, write: write); return url }
+                        let out = Converter.uniqueURL(dir: url.deletingLastPathComponent(), base: url.deletingPathExtension().lastPathComponent + " (edited)", ext: ext)
+                        try SafeSave.create(out, write: write)
+                        return out
+                    }
                 }
             }
             await MainActor.run { FileDesk.shared.saved(result, editor, version, copy: copy, done) }
@@ -360,7 +362,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
                 let label = ActionRunner.progressText(url.lastPathComponent, index: i, of: urls.count, part: nil)
                 await MainActor.run { FileDesk.shared.converting = label; FileDesk.shared.part = nil }
                 let report: @Sendable (Double) -> Void = { share in Task { @MainActor in if FileDesk.shared.converting == label { FileDesk.shared.part = share } } }
-                let result = Converter.$progress.withValue(report) { Result { try Converter.convert(url, to: target) } }
+                let result = await OwnThread.run { Converter.$progress.withValue(report) { Result { try Converter.convert(url, to: target) } } }
                 await MainActor.run {
                     switch result {
                     case .success(let made): FileDesk.shared.results = made + FileDesk.shared.results
