@@ -33,6 +33,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
   - erase and bring back parts with a brush
   - put a colour, a blur or another picture behind the subject
   - save, copy or drag the result out; the original stays as it is
+- [x] **Update to Beta.** A button in Settings → General → Updates finds the newest test version and installs it. When it has to be installed by hand, it opens its page
 - [x] "Remove Background" keeps photos from a phone the right way up
 - [x] The shortcut that opens a wheel closes it too, and so does the menu for the Tools wheels
 

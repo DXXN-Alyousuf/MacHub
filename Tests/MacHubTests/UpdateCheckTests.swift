@@ -44,6 +44,28 @@ private func feed(_ items: [(tag: String, page: String, draft: Bool, pre: Bool)]
     #expect(UpdateCheck.newest(in: final, current: "2.0.0") == nil)
 }
 
+/// "Update to Beta" on a finished version.
+@Test func theBetaButtonFindsTheNewestBeta() {
+    let data = feed([("v2.2.0-beta.1", page("v2.2.0-beta.1"), false, true), ("v2.2.0-beta.10", page("v2.2.0-beta.10"), false, true),
+                     ("v2.3.0-beta.1", page("v2.3.0-beta.1"), true, true), ("v2.1.2", page("v2.1.2"), false, false)])
+    #expect(UpdateCheck.newest(in: data, current: "2.1.2", betas: true)?.version == "2.2.0-beta.10")
+    #expect(UpdateCheck.newest(in: data, current: "2.1.2") == nil)      // the daily look doesn't offer it
+    #expect(UpdateCheck.newest(in: data, current: "2.2.0", betas: true) == nil)      // never back to an older one
+    let final = feed([("v2.2.0-beta.1", page("v2.2.0-beta.1"), false, true), ("v2.2.0", page("v2.2.0"), false, false)])
+    #expect(UpdateCheck.newest(in: final, current: "2.1.2", betas: true)?.version == "2.2.0")
+}
+
+/// A release is on GitHub before its files are, and a beta can be there without the signature.
+@Test func aReleaseCountsOnceItsFilesAreThere() {
+    func release(_ files: [String]) -> UpdateCheck.Release? {
+        let item: [String: Any] = ["tag_name": "v2.2.0-beta.1", "html_url": page("v2.2.0-beta.1"), "draft": false, "prerelease": true, "assets": files.map { ["name": $0, "size": 1] as [String: Any] }]
+        return UpdateCheck.newest(in: try! JSONSerialization.data(withJSONObject: [item]), current: "2.1.2", betas: true)
+    }
+    #expect(release([]) == nil && release(["MacHub-2.1.2.dmg"]) == nil && release(["MacHub-2.2.0-beta.1.dmg.sig"]) == nil)
+    #expect(release(["MacHub-2.2.0-beta.1.dmg"])?.signed == false)
+    #expect(release(["MacHub-2.2.0-beta.1.dmg", "MacHub-2.2.0-beta.1.dmg.sig"])?.signed == true)
+}
+
 @Test func newestPicksHighestNotFirst() {
     let data = feed([("v1.5.0", page("v1.5.0"), false, false), ("v2.0.1", page("v2.0.1"), false, false),
                      ("v1.9.0", page("v1.9.0"), false, false)])
