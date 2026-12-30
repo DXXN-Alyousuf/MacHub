@@ -11,10 +11,12 @@ import Testing
                 #expect(slice.contains(icon))
                 for (x, y) in [(half, 0), (-half, 0), (0, half), (0, -half)] { #expect(slice.contains(CGPoint(x: icon.x + x, y: icon.y + y))) }
                 // Whatever is drawn as this slice, from the tip to the rim, also runs this slice.
-                for x in stride(from: -g.rim, through: g.rim, by: 9) {
-                    for y in stride(from: -g.rim, through: g.rim, by: 9) where slice.contains(CGPoint(x: x, y: y)) {
+                // A bit off the rim: a line that only touches the shape there is neither in nor out.
+                for x in stride(from: -g.rim + 0.37, through: g.rim, by: 9) {
+                    for y in stride(from: -g.rim + 0.37, through: g.rim, by: 9) where slice.contains(CGPoint(x: x, y: y)) {
                         let hit = g.index(dx: x, dy: -y)
-                        #expect(hit == i || hit == nil && abs(hypot(x, y) - g.inner) < 1)      // SwiftUI rounds curves by up to half a point
+                        #expect(hit == i || hit == nil && abs(hypot(x, y) - g.inner) < 1,      // SwiftUI rounds curves by up to half a point
+                                "\(count) slices at \(scale): \(x), \(y) is \(hypot(x, y)) from the middle, the edge is \(g.inner), slice \(i), hit \(String(describing: hit))")
                     }
                 }
             }

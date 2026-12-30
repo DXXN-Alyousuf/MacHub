@@ -5,7 +5,11 @@ import Observation
 @MainActor @Observable final class UpdateCheck {
     static let shared = UpdateCheck()
 
-    struct Release: Equatable { var version: String; var page: URL }
+    struct Release: Equatable {
+        var version: String, page: URL
+        /// Without Mac Hub's signature, a new version can only be put in by hand.
+        var signed = true
+    }
 
     /// Remembered, so the menu still says it after a restart.
     private(set) var available = remembered(UserDefaults.standard.stringArray(forKey: "updateFound"), current: AppVersion.short) {
@@ -42,14 +46,16 @@ import Observation
         return Release(version: saved[0], page: page)
     }
 
-    /// The highest non-draft release newer than `current`. Prereleases count only when `current` is one itself.
-    nonisolated static func newest(in data: Data, current: String) -> Release? {
-        struct Item: Decodable { var tag_name: String; var html_url: String; var draft: Bool; var prerelease: Bool }
+    /// The highest non-draft release newer than `current` that has a download. Prereleases count only when `current` is one itself, or with `betas`.
+    nonisolated static func newest(in data: Data, current: String, betas: Bool = false) -> Release? {
+        struct File: Decodable { var name: String }
+        struct Item: Decodable { var tag_name: String; var html_url: String; var draft: Bool; var prerelease: Bool; var assets: [File]? }
         let items = (try? JSONDecoder().decode([Item].self, from: data)) ?? []
         return items.compactMap { item in
-            guard !item.draft, current.contains("-") || !item.prerelease, isNewer(item.tag_name, than: current),
+            let version = String(item.tag_name.drop { $0 == "v" }), files = item.assets.map { Set($0.map(\.name)) }, image = "MacHub-\(version).dmg"
+            guard !item.draft, betas || current.contains("-") || !item.prerelease, isNewer(version, than: current), files?.contains(image) ?? true,
                   let page = URL(string: item.html_url), page.scheme == "https", page.host == "github.com" else { return nil }
-            return Release(version: String(item.tag_name.drop { $0 == "v" }), page: page)
+            return Release(version: version, page: page, signed: files?.contains(image + ".sig") ?? true)
         }.max { isNewer($1.version, than: $0.version) }
     }
 
@@ -74,14 +80,8 @@ import Observation
     func check(manual: Bool = false) async {
         UserDefaults.standard.set(Date(), forKey: "updateCheckedAt")
         if manual { status = "Checking…" }
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/DXXN-Alyousuf/MacHub/releases?per_page=20")!, timeoutInterval: 10)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let session = URLSession(configuration: Updater.connection)
-        defer { session.finishTasksAndInvalidate() }
         do {
-            let (data, response) = try await session.data(for: req)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            available = Self.newest(in: data, current: AppVersion.short)
+            available = Self.newest(in: try await list(), current: AppVersion.short)
             status = available.map { "Version \($0.version) is available" } ?? "Mac Hub is up to date"
             if !manual, let version = available?.version, UserDefaults.standard.string(forKey: "updateAnnounced") != version {
                 UserDefaults.standard.set(version, forKey: "updateAnnounced")
@@ -93,12 +93,45 @@ import Observation
         }
     }
 
+    private func list() async throws -> Data {
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/DXXN-Alyousuf/MacHub/releases?per_page=20")!, timeoutInterval: 10)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let session = URLSession(configuration: Updater.connection)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
+    /// The button in Settings, for people with a finished version: finds the newest beta, asks once, and puts it in.
+    func updateToBeta() async {
+        guard !installing else { return }
+        status = "Looking for a beta…"
+        guard let data = try? await list() else { return status = "Couldn't check for updates" }
+        guard let beta = Self.newest(in: data, current: AppVersion.short, betas: true), beta.version.contains("-") else {
+            available = Self.newest(in: data, current: AppVersion.short)
+            return status = available.map { "There is no newer beta, but version \($0.version) is available" } ?? "There is no newer beta right now"
+        }
+        status = "Beta \(beta.version) is available"
+        let ask = NSAlert()
+        ask.messageText = "Update to Mac Hub \(beta.version)?"
+        ask.informativeText = "This is a test version: it has the newest features, and some of them may not work well yet. Your settings stay. "
+            + (beta.signed ? "After it you get every new beta, and the finished version when it is out." : "This one has to be installed by hand: download it from its page, quit Mac Hub and drag the new one to Applications.")
+        ask.addButton(withTitle: beta.signed ? "Update to Beta" : "Open Release Page")
+        ask.addButton(withTitle: "Cancel")
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        guard beta.signed else { NSWorkspace.shared.open(beta.page); return }
+        available = beta
+        await install()
+    }
+
     /// After a failed check: due again in an hour.
     nonisolated static func retryMark(_ now: Date = Date()) -> Date { now.addingTimeInterval(-82_800) }
 
     /// The one click: downloads the new version, swaps it in and restarts.
     func install() async {
         guard !installing, let version = available?.version else { return }
+        guard available?.signed != false else { openPage(); return say("Version \(version) has to be installed by hand. Its page is open", ok: false) }
         let app = Bundle.main.bundleURL
         if let obstacle = Updater.obstacle(at: app) { openPage(); return say(obstacle, ok: false) }
         if let work = Self.unfinished { return say("\(work). Then update", ok: false) }

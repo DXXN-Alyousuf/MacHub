@@ -558,6 +558,15 @@ struct GeneralPane: View {
                     Spacer()
                 }
                 if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary) }
+                if AppVersion.short.contains("-") {
+                    Text("You have a beta. You get every new one, and the finished version when it is out.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Text("Try new features before they are finished.").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Update to Beta…") { Task { await updates.updateToBeta() } }.disabled(updates.installing)
+                    }
+                }
                 Text("Asks GitHub once a day for the list of versions, also while Mac Hub stays open. The menu-bar icon turns blue when a new version is out. Mac Hub installs it only when you click, and only when it carries Mac Hub's own signature. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
