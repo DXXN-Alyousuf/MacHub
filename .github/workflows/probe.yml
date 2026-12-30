@@ -17,7 +17,7 @@ jobs:
       - run: swift build --build-tests 2>&1 | tail -3
       - name: Watch
         run: |
-          swift test --no-parallel --skip-build --filter "damagedFilesEndInAMessage|blackingOutLeavesTheRestAlone|fonts|filesThatCannotBeRead|oddNames" > test.log 2>&1 & t=$!
+          swift test --no-parallel --skip-build --filter "damagedFilesEndInAMessage|blackingOutLeavesTheRestAlone|fonts|filesThatCannotBeRead|oddNames|aTextWithoutAnEnd|stoppingEnds|sizesThat|documents" > test.log 2>&1 & t=$!
           for i in $(seq 1 60); do
             kill -0 $t 2>/dev/null || break
             sleep 10

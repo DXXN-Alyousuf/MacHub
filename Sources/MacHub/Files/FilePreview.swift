@@ -33,8 +33,8 @@ enum FilePreview {
         case .font where ext.hasPrefix("woff"): return (try changed(to: "ttf"), nil)
         case .spreadsheet where ["ods", "ots", "tsv", "tab"].contains(ext): return (try changed(to: "xlsx"), nil)
         case .svg where ext == "svgz": return (try changed(to: "png"), nil)
-        case .markdown: return (.text(try Converter.onMain { try TextDocs.load(url) }), nil)
-        case .richText where ["odt", "ott"].contains(ext): return (.text(try Converter.onMain { try TextDocs.load(url) }), nil)
+        case .markdown: return (.text(try TextDocs.loadSafely(url)), nil)
+        case .richText where ["odt", "ott"].contains(ext): return (.text(try TextDocs.loadSafely(url)), nil)
         case .image where CGImageSourceCreateWithURL(url as CFURL, nil).map({ CGImageSourceGetCount($0) == 0 }) ?? true: return (try changed(to: "png"), nil)
         case .audio where !Media.apple.contains(ext): return (.look(try Media.playable(url, in: work)), nil)
         case .video where !Media.apple.contains(ext):

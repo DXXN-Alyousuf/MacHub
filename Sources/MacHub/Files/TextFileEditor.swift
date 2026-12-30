@@ -103,7 +103,8 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
     nonisolated static func load(_ url: URL, kind: Converter.Kind) throws -> Loaded {
         let ext = url.pathExtension.lowercased()
         if kind == .richText, !["html", "htm", "xhtml"].contains(ext) {
-            guard keeps.contains(ext) else { return .rich(try Converter.onMain { try TextDocs.load(url) }, [:], loses: false) }
+            guard keeps.contains(ext) else { return .rich(try TextDocs.loadSafely(url), [:], loses: false) }
+            try TextDocs.check(url)
             var found: NSDictionary?
             let text = try NSAttributedString(url: url, options: [:], documentAttributes: &found)
             let raw = try? Data(contentsOf: url.hasDirectoryPath ? url.appendingPathComponent("TXT.rtf") : url)

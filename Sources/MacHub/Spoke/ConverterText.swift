@@ -7,6 +7,28 @@ import Foundation
 enum TextDocs {
     // MARK: Load
 
+    /// Some damaged RTF and Word files keep the readers of macOS busy for ever, or crash them. They have to work on the main thread, where that would be the end of
+    /// all of Mac Hub. So a process of its own, with the same readers in it, has to get through the file first.
+    static func check(_ url: URL) throws {
+        let ext = url.pathExtension.lowercased(), size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard Converter.kind(of: url) == .richText, !["html", "htm", "xhtml"].contains(ext) else { return }
+        let p = Process(), format = ["docx": "docx", "docm": "docx", "dotx": "docx", "dotm": "docx", "odt": "odt", "ott": "odt", "doc": "doc", "dot": "doc"][ext]
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/textutil")
+        p.arguments = ["-convert", "txt", "-stdout", "-noload"] + (format.map { ["-format", $0] } ?? []) + ["--", url.path]
+        (p.standardInput, p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
+        do { try DataDocs.finish(p, limit: 20 + Double(size) / 500_000) } catch is Converter.Failure { throw damaged(url) }
+        if p.terminationReason == .uncaughtSignal { throw damaged(url) }
+    }
+
+    private static func damaged(_ url: URL) -> Converter.Failure { Converter.Failure(message: "\(url.lastPathComponent) is damaged and can't be read") }
+
+    /// Not for the main thread.
+    static func loadSafely(_ url: URL) throws -> NSAttributedString {
+        try check(url)
+        return try Converter.onMain { try load(url) }
+    }
+
+    /// Main thread only, and only after `check`.
     static func load(_ url: URL) throws -> NSAttributedString {
         let ext = url.pathExtension.lowercased(), title = url.deletingPathExtension().lastPathComponent
         typealias Kind = NSAttributedString.DocumentType

@@ -85,6 +85,29 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// The colour table has no end, and there the reader of macOS goes round for ever. On the main thread, that froze everything.
+    @Test func aTextWithoutAnEndIsStopped() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "endless.rtf"), started = Date()
+        try #"{\rtf1\ansi{\fonttbl\f0\fswiss Helvetica;}{\colortbl;\red255\green255\blue255;}{\*\expandedcolortbl;"#.write(to: file, atomically: true, encoding: .utf8)
+        _ = try? Converter.convert(file, to: "txt")
+        _ = try? TextFileEditor.load(file, kind: .richText)
+        #expect(Date().timeIntervalSince(started) < 60)
+        // A good one still gets through, whatever its name looks like.
+        let good = dir.appending(path: "-convert.rtf")
+        try #"{\rtf1\ansi Hello}"#.write(to: good, atomically: true, encoding: .utf8)
+        #expect(try String(contentsOf: try Converter.convert(good, to: "txt")[0], encoding: .utf8).contains("Hello"))
+    }
+
+    /// "Stop" also ends a tool that Mac Hub has started.
+    @Test func stoppingEndsTheTool() async throws {
+        let started = Date(), job = Task { try await OwnThread.run { _ = try DataDocs.run("/bin/sleep", ["60"]) } }
+        try await Task.sleep(for: .seconds(1))
+        job.cancel()
+        await #expect(throws: CancellationError.self) { try await job.value }
+        #expect(Date().timeIntervalSince(started) < 20)
+    }
+
     /// Runs /usr/bin/python3, which knows how to write a hostile archive.
     private func python(_ code: String, in dir: URL) throws {
         let p = Process()

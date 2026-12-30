@@ -27,14 +27,30 @@ enum DataDocs {
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = pipe
         p.standardError = pipe
-        try p.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Read on the side, so that a tool with much to say never has to wait, and this thread sees when the work is stopped.
+        let said = MediaDocs.Box(Data()), read = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async { said.value = pipe.fileHandleForReading.readDataToEndOfFile(); read.signal() }
+        do { try finish(p) } catch { try? pipe.fileHandleForWriting.close(); throw error }
+        read.wait()
+        let text = String(decoding: said.value, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard p.terminationStatus == 0 else {
             throw Converter.Failure(message: text.isEmpty ? "\((path as NSString).lastPathComponent) failed" : String(text.prefix(300)))
         }
         return text
+    }
+
+    /// Starts `p` and waits for its end. It is stopped when the task is cancelled, or after `limit` seconds.
+    static func finish(_ p: Process, limit: Double = .infinity) throws {
+        let ended = DispatchSemaphore(value: 0), start = Date()
+        p.terminationHandler = { _ in ended.signal() }
+        try p.run()
+        while ended.wait(timeout: .now() + 0.25) == .timedOut {
+            let stopped = Task.isCancelled
+            guard stopped || Date().timeIntervalSince(start) > limit else { continue }
+            kill(p.processIdentifier, SIGKILL)
+            ended.wait()
+            throw stopped ? CancellationError() as Error : Converter.Failure(message: "\((p.executableURL?.lastPathComponent ?? "The tool")) didn't come to an end")
+        }
     }
 
     static func unzip(_ url: URL, into dir: URL) throws {
