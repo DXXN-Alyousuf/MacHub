@@ -218,6 +218,19 @@ enum Media {
         }
     }
 
+    /// Ways to cut a sound, best first: as it is, with its cover, and in the quality that it has.
+    static func cut(_ target: String, _ info: FFmpeg.Info, copies: Bool) -> [[String]] {
+        let codec = info.audio ?? "", plain = sound(target) ?? []
+        var ways: [[String]] = []
+        // These are rows of small pieces, so one can be cut off after any of them.
+        if copies, codec == target, ["mp3", "aac", "ac3"].contains(target) { ways.append(["-c:a", "copy"] + (target == "mp3" ? ["-id3v2_version", "3"] : target == "aac" ? ["-f", "adts"] : [])) }
+        // 24 bits stay 24 bits.
+        if ["wav", "aiff", "caf"].contains(target), codec.hasPrefix("pcm_") || (codec == "alac" && target == "caf") { ways.append(["-c:a", codec]) }
+        ways.append(plain)
+        let base = ["-map", "0:a:0", "-sn", "-dn"], cover = ["-map", "0:v:0", "-c:v", "copy", "-disposition:v", "attached_pic"]
+        return (info.cover && ["mp3", "flac", "m4a", "m4r"].contains(target) ? ways.map { base + cover + $0 } : []) + ways.map { base + ["-vn"] + $0 }
+    }
+
     /// Something that macOS can play, made in `folder`: the same data in another box if it can be, or else a small video.
     static func playable(_ input: URL, in folder: URL, first seconds: Double? = nil) throws -> URL {
         let info = try FFmpeg.info(input), name = UUID().uuidString, limit = seconds.map { ["-t", String($0)] } ?? []
@@ -240,10 +253,11 @@ enum Media {
 
     /// Ways to make a video, best first: copying what is there loses nothing and takes seconds. Without `copies`, all of it is made anew.
     static func movie(_ target: String, _ info: FFmpeg.Info, copies: Bool = true) -> [[String]] {
-        ways(target, info).filter { copies || !$0.contains("copy") }
+        copies ? ways(target, info) : ways(target, info, own: true).filter { !$0.contains("copy") || $0.contains("0:s?") && $0.contains("-b:v") }
     }
 
-    private static func ways(_ target: String, _ info: FFmpeg.Info) -> [[String]] {
+    /// `own`: the file already is of this kind and is only cut, so it isn't made smaller as well.
+    private static func ways(_ target: String, _ info: FFmpeg.Info, own: Bool = false) -> [[String]] {
         let base = ["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"], w = max(info.size.width, 16), h = max(info.size.height, 16), fps = min(max(info.fps, 1), 60)
         func fit(_ width: Int, _ height: Int) -> [String] {
             ["-vf", "scale='min(\(width),iw)':'min(\(height),ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"]
@@ -257,7 +271,7 @@ enum Media {
         let aac = ["-c:a", "aac", "-b:a", "192k"], rate = ["-r", String(format: "%.3f", fps)]
         let copyVideo = ["h264", "hevc"].contains(info.video ?? "") && info.plainPixels ? ["-c:v", "copy"] + (info.video == "hevc" ? ["-tag:v", "hvc1"] : []) : nil
         let copyAudio = ["aac", "mp3", "ac3", "alac"].contains(info.audio ?? "") ? ["-c:a", "copy"] : aac
-        let start = ["-movflags", "+faststart"]
+        let start = ["-movflags", "+faststart"], most = own ? 4096 : 1920
         switch target {
         case "mp4", "mov", "m4v":
             return [copyVideo.map { base + $0 + copyAudio + start }, base + apple("h264") + aac + start].compactMap { $0 }
@@ -265,18 +279,18 @@ enum Media {
         case "1080p": return [base + apple("h264", 1920, 1080) + aac + start]
         case "720p": return [base + apple("h264", 1280, 720) + aac + start]
         case "480p": return [base + apple("h264", 854, 480) + aac + start]
-        case "3gp": return [base + apple("h264", 640, 480) + ["-c:a", "aac", "-b:a", "128k", "-ac", "2"]]
+        case "3gp": return [base + (own ? apple("h264") : apple("h264", 640, 480)) + ["-c:a", "aac", "-b:a", "128k", "-ac", "2"]]
         case "mkv":
             // Holds nearly everything, so all the sound tracks and subtitles come along.
-            let all = ["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-dn", "-c", "copy"]
-            return [all, all + ["-c:s", "srt"], base + ["-c", "copy"], base + apple("h264") + aac]
+            let every = ["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-dn"], all = every + ["-c", "copy"]
+            return own ? [every + apple("h264") + aac + ["-c:s", "copy"], base + apple("h264") + aac] : [all, all + ["-c:s", "srt"], base + ["-c", "copy"], base + apple("h264") + aac]
         case "flv": return [base + apple("h264") + ["-c:a", "aac", "-b:a", "192k", "-ar", "44100"]]
         case "ts": return [copyVideo.map { base + $0.prefix(2) + aac }, base + apple("h264") + aac].compactMap { $0 }
         case "webm":
             let copy = ["vp8", "vp9", "av1"].contains(info.video ?? "") && ["opus", "vorbis", ""].contains(info.audio ?? "") ? [base + ["-c", "copy"]] : []
             return copy + [base + ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-deadline", "good", "-cpu-used", "5", "-row-mt", "1", "-tile-columns", "2"] + fit(3840, 3840) + ["-c:a", "libopus", "-b:a", "160k"]]
-        case "avi": return [base + ["-c:v", "mpeg4", "-vtag", "xvid", "-q:v", "3"] + rate + fit(1920, 1920) + ["-c:a", "libmp3lame", "-q:a", "2", "-ac", "2"]]
-        case "wmv": return [base + ["-c:v", "wmv2", "-q:v", "3"] + rate + fit(1920, 1920) + ["-c:a", "wmav2", "-b:a", "192k", "-ar", "44100", "-ac", "2"]]
+        case "avi": return [base + ["-c:v", "mpeg4", "-vtag", "xvid", "-q:v", "3"] + rate + fit(most, most) + ["-c:a", "libmp3lame", "-q:a", "2", "-ac", "2"]]
+        case "wmv": return [base + ["-c:v", "wmv2", "-q:v", "3"] + rate + fit(most, most) + ["-c:a", "wmav2", "-b:a", "192k", "-ar", "44100", "-ac", "2"]]
         case "mpg":
             // MPEG-2 knows these speeds only.
             let known = [24000 / 1001.0: "24000/1001", 24: "24", 25: "25", 30000 / 1001.0: "30000/1001", 30: "30", 50: "50", 60000 / 1001.0: "60000/1001", 60: "60"]

@@ -95,6 +95,8 @@ private struct Transform {
     }
 }
 
+private let tooBig = Converter.Failure(message: "This model has too many parts to open here")
+
 private enum ThreeMF {
     final class Reader: NSObject, XMLParserDelegate {
         struct Object { var mesh = Mesh(); var parts: [(id: String, at: Transform)] = [] }
@@ -133,17 +135,21 @@ private enum ThreeMF {
             guard p.parse() else { throw ZipFile.bad() }
             readers.append(r)
         }
-        func add(_ r: Reader, _ id: String, _ t: Transform, _ depth: Int) {
-            guard depth < 16, out.triangles.count < 20_000_000, let o = r.objects[id] ?? readers.lazy.compactMap({ $0.objects[id] }).first else { return }
+        // Parts can be made of parts, so a tiny file can ask for billions of them.
+        var visited = 0
+        func add(_ r: Reader, _ id: String, _ t: Transform, _ depth: Int) throws {
+            visited += 1
+            guard visited < 100_000, out.triangles.count < 20_000_000, out.points.count < 20_000_000 else { throw tooBig }
+            guard depth < 16, let o = r.objects[id] ?? readers.lazy.compactMap({ $0.objects[id] }).first else { return }
             let first = Int32(out.points.count), n = Int32(o.mesh.points.count)
             out.points += o.mesh.points.map { t.apply($0) * r.unit }
             out.triangles += o.mesh.triangles.compactMap { v in
                 v.x >= 0 && v.y >= 0 && v.z >= 0 && v.x < n && v.y < n && v.z < n ? SIMD3(v.x + first, v.y + first, v.z + first) : nil
             }
-            for p in o.parts { add(r, p.id, p.at.then(t), depth + 1) }
+            for p in o.parts { try add(r, p.id, p.at.then(t), depth + 1) }
         }
-        for r in readers { for i in r.build { add(r, i.id, i.at, 0) } }
-        if out.triangles.isEmpty { for r in readers { for id in r.objects.keys.sorted() { add(r, id, Transform(), 0) } } }
+        for r in readers { for i in r.build { try add(r, i.id, i.at, 0) } }
+        if out.triangles.isEmpty { for r in readers { for id in r.objects.keys.sorted() { try add(r, id, Transform(), 0) } } }
         return out
     }
 
@@ -190,7 +196,7 @@ private enum GLB {
             if uri.hasPrefix("data:"), let comma = uri.firstIndex(of: ",") { return Data(base64Encoded: String(uri[uri.index(after: comma)...])).map(Bytes.init) }
             // A file beside the model, and nowhere else.
             guard let name = uri.removingPercentEncoding, !name.contains("/"), !name.contains(":"), name != ".." else { return nil }
-            return (try? Data(contentsOf: url.deletingLastPathComponent().appendingPathComponent(name))).map(Bytes.init)
+            return (try? Data(contentsOf: url.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent(name))).map(Bytes.init)
         }
         let views = list("bufferViews"), accessors = list("accessors"), meshes = list("meshes"), nodes = list("nodes")
         func int(_ d: [String: Any], _ k: String) -> Int? { (d[k] as? NSNumber).flatMap { Int(exactly: $0.doubleValue) }.flatMap { $0 >= 0 && $0 < 1 << 40 ? $0 : nil } }
@@ -204,10 +210,11 @@ private enum GLB {
             return (data, start, step, n, kind)
         }
         var out = Mesh()
-        func add(_ mesh: Int, _ t: Transform) {
+        func add(_ mesh: Int, _ t: Transform) throws {
             guard meshes.indices.contains(mesh) else { return }
             for p in meshes[mesh]["primitives"] as? [[String: Any]] ?? [] {
                 guard (int(p, "mode") ?? 4) == 4, let at = p["attributes"] as? [String: Any], let pos = int(at, "POSITION"), let (d, start, step, n, kind) = numbers(pos), kind == 5126 else { continue }
+                guard out.triangles.count < 20_000_000, out.points.count < 20_000_000 else { throw tooBig }
                 let first = out.points.count
                 for i in 0..<n {
                     func f(_ k: Int) -> Float { let v = Float(bitPattern: UInt32(d.u32(start + i * step + k * 4) ?? 0)); return v.isFinite ? v : 0 }
@@ -225,9 +232,10 @@ private enum GLB {
             }
         }
         var visited = 0
-        func walk(_ i: Int, _ outer: Transform, _ depth: Int) {
+        func walk(_ i: Int, _ outer: Transform, _ depth: Int) throws {
             visited += 1
-            guard nodes.indices.contains(i), depth < 64, visited < 100_000, out.triangles.count < 20_000_000 else { return }
+            guard visited < 100_000 else { throw tooBig }
+            guard nodes.indices.contains(i), depth < 64 else { return }
             let n = nodes[i]
             func floats(_ k: String, _ count: Int) -> [Float]? { (n[k] as? [NSNumber]).map { $0.map(\.floatValue) }.flatMap { $0.count == count && $0.allSatisfy(\.isFinite) ? $0 : nil } }
             var t = Transform()
@@ -241,12 +249,12 @@ private enum GLB {
                 t.move = SIMD3(m[0], m[1], m[2])
             }
             let here = t.then(outer)
-            if let m = int(n, "mesh") { add(m, here) }
-            for case let c as NSNumber in n["children"] as? [Any] ?? [] { walk(c.intValue, here, depth + 1) }
+            if let m = int(n, "mesh") { try add(m, here) }
+            for case let c as NSNumber in n["children"] as? [Any] ?? [] { try walk(c.intValue, here, depth + 1) }
         }
         let scenes = list("scenes"), scene = int(doc, "scene") ?? 0
-        if scenes.indices.contains(scene) { for case let r as NSNumber in scenes[scene]["nodes"] as? [Any] ?? [] { walk(r.intValue, Transform(), 0) } }
-        if out.triangles.isEmpty { out = Mesh(); for i in meshes.indices { add(i, Transform()) } }
+        if scenes.indices.contains(scene) { for case let r as NSNumber in scenes[scene]["nodes"] as? [Any] ?? [] { try walk(r.intValue, Transform(), 0) } }
+        if out.triangles.isEmpty { out = Mesh(); for i in meshes.indices { try add(i, Transform()) } }
         return out
     }
 

@@ -56,10 +56,12 @@ final class PhotoEditor: FileEditor {
     var canRedo: Bool { history.canRedo }
 
     nonisolated static func load(_ url: URL) throws -> Loaded {
+        var fine = false
         let full = try Converter.withReadablePicture(url) { file in
+            guard let src = CGImageSourceCreateWithURL(file as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return try ImageTools.picture(file) }
             // Each million pixels takes 4 MB, several times over.
-            if let src = CGImageSourceCreateWithURL(file as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-               let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w * h > 250_000_000 { throw PhotoEdit.failure }
+            if let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w * h > 250_000_000 { throw PhotoEdit.failure }
+            fine = (p[kCGImagePropertyDepth] as? Int ?? 8) > 8 || !["RGB", "Gray"].contains(p[kCGImagePropertyColorModel] as? String ?? "RGB")
             return try ImageTools.picture(file)
         }
         let side = max(full.width, full.height), k = min(1, 1800 / CGFloat(side))
@@ -77,6 +79,8 @@ final class PhotoEditor: FileEditor {
         if Converter.isAnimated(url) || ["ico", "icns"].contains(own) {
             return Loaded(full: full, small: small, copyOnly: "This file has more than one picture in it. You are editing the first, and it goes into a new file.", ext: other)
         }
+        if ["psd", "exr"].contains(own) { return Loaded(full: full, small: small, copyOnly: "Mac Hub sees this file as one flat picture, without its layers. Your changes go into a copy.", ext: other) }
+        if fine { return Loaded(full: full, small: small, copyOnly: "This picture has finer colours than Mac Hub can write, so your changes go into a copy.", ext: url.pathExtension) }
         return Loaded(full: full, small: small, copyOnly: nil, ext: url.pathExtension)
     }
 

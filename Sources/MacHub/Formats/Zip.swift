@@ -158,13 +158,16 @@ enum Deflate {
 
 /// Text files in whatever encoding they are in, so they can be saved the same way.
 enum TextFile {
-    static func decode(_ data: Data) -> (text: String, encoding: String.Encoding) {
-        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return (String(decoding: data.dropFirst(3), as: UTF8.self), .utf8) }
-        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]), let s = String(data: data, encoding: .utf16) { return (s, .utf16) }
-        if let s = String(data: data, encoding: .utf8) { return (s, .utf8) }
+    /// `mark` is what stands in front of the text to tell its encoding.
+    static func decode(_ data: Data) -> (text: String, encoding: String.Encoding, mark: Data) {
+        for (mark, encoding) in [([0xEF, 0xBB, 0xBF], .utf8), ([0xFF, 0xFE], .utf16LittleEndian), ([0xFE, 0xFF], .utf16BigEndian)] as [([UInt8], String.Encoding)] where data.starts(with: mark) {
+            let rest = Data(data.dropFirst(mark.count))
+            if encoding == .utf8 || rest.count % 2 == 0, let s = String(data: rest, encoding: encoding) { return (s, encoding, Data(mark)) }
+        }
+        if let s = String(data: data, encoding: .utf8) { return (s, .utf8, Data()) }
         // Old Windows and Mac files. Latin-1 knows every byte, so it always works.
-        if let s = String(data: data, encoding: .windowsCP1252) { return (s, .windowsCP1252) }
-        return (String(data: data, encoding: .isoLatin1) ?? "", .isoLatin1)
+        if let s = String(data: data, encoding: .windowsCP1252) { return (s, .windowsCP1252, Data()) }
+        return (String(data: data, encoding: .isoLatin1) ?? "", .isoLatin1, Data())
     }
 
     static func read(_ url: URL) throws -> String { decode(try Data(contentsOf: url)).text }

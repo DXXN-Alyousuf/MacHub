@@ -27,6 +27,8 @@ final class FileDesk: NSObject, NSWindowDelegate {
     private(set) var status: String?
     private(set) var problem: String?
     private(set) var part: Double?
+    /// While this is on, the file and the editor stay as they are.
+    private(set) var saving = false
 
     /// Convert every file in the list, and not only the one on show.
     var together = false { didSet { findTargets() } }
@@ -48,6 +50,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
     @ObservationIgnored private var closing = false
     @ObservationIgnored private lazy var work: URL? = try? DataDocs.tempDir()
 
+    var busy: Bool { status != nil || saving }
     var changed: Bool { editor.map { $0.version != savedVersion } ?? false }
 
     // MARK: Window
@@ -73,7 +76,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard changed, !closing else { return true }
+        guard changed || saving, !closing else { return true }
         leave { [self] in closing = true; window?.close() }
         return false
     }
@@ -92,6 +95,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
 
     /// Asks what to do with changes, then goes on. "Cancel" doesn't go on.
     func leave(_ then: @escaping () -> Void) {
+        if saving { return Toast.show("Mac Hub is still saving. Try again in a moment", ok: false) }
         guard changed, let current else { return then() }
         let alert = NSAlert()
         alert.messageText = "Save your changes to “\(current.url.lastPathComponent)”?"
@@ -100,8 +104,8 @@ final class FileDesk: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Don't Save").hasDestructiveAction = true
         switch alert.runModal() {
-        case .alertFirstButtonReturn: save(copy: editor?.copyOnly != nil) { if $0 { then() } }
-        case .alertThirdButtonReturn: savedVersion = editor?.version ?? 0; then()
+        case .alertFirstButtonReturn: save(copy: editor?.copyOnly != nil) { [self] in if $0 { leave(then) } }      // asks again if something came in meanwhile
+        case .alertThirdButtonReturn: then()
         default: break
         }
     }
@@ -129,7 +133,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
     func select(_ item: Item) { if item != current { go(to: item, mode) } }
 
     func choose(_ new: Mode) {
-        guard new != mode else { return }
+        guard new != mode, !saving else { return }
         mode = new
         load()
     }
@@ -272,21 +276,22 @@ final class FileDesk: NSObject, NSWindowDelegate {
 
     /// Over the file, or as a copy beside it. `done` hears whether it worked.
     func save(copy: Bool, done: @escaping (Bool) -> Void = { _ in }) {
-        guard let editor, let url = current?.url, status == nil else { return done(false) }
+        guard let editor, let url = current?.url, status == nil, !saving else { return done(false) }
         if !copy, SafeSave.stamp(url) != stamp, !mayOverwrite(url) { return done(false) }
         let write: (URL) throws -> Void
         do { write = try editor.output() } catch { Toast.show(error.localizedDescription, ok: false); return done(false) }
         let version = editor.version, backup = !backedUp, ext = editor.ext
-        status = "Saving…"
+        saving = true
+        part = nil
         ActionRunner.jobs += 1
         // Not cancelled by going to another file.
         Task.detached(priority: .userInitiated) {
-            let report: @Sendable (Double) -> Void = { share in Task { @MainActor in if FileDesk.shared.status == "Saving…" { FileDesk.shared.part = share } } }
+            let report: @Sendable (Double) -> Void = { share in Task { @MainActor in if FileDesk.shared.saving { FileDesk.shared.part = share } } }
             let result = Converter.$progress.withValue(report) {
                 Result { () throws -> URL in
                     guard copy else { try SafeSave.replace(url, backup: backup, write: write); return url }
                     let out = Converter.uniqueURL(dir: url.deletingLastPathComponent(), base: url.deletingPathExtension().lastPathComponent + " (edited)", ext: ext)
-                    do { try write(out) } catch { try? FileManager.default.removeItem(at: out); throw error }
+                    try SafeSave.create(out, write: write)
                     return out
                 }
             }
@@ -296,7 +301,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
 
     private func saved(_ result: Result<URL, Error>, _ editor: any FileEditor, _ version: Int, copy: Bool, _ done: (Bool) -> Void) {
         ActionRunner.jobs -= 1
-        (status, part) = (nil, nil)
+        (saving, part) = (false, nil)
         switch result {
         case .failure(let error):
             Toast.show(error.localizedDescription, ok: false)
@@ -312,7 +317,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
                     findFacts()
                 }
                 editor.saved(over: !copy)
-                if mode == .view { load() }
+                if editor === self.editor, mode == .view { load() }
             }
             if copy { items.append(Item(url: url)) }
             done(true)
@@ -323,7 +328,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
         let alert = NSAlert()
         let gone = !FileManager.default.fileExists(atPath: url.path)
         alert.messageText = gone ? "“\(url.lastPathComponent)” isn't there any more" : "“\(url.lastPathComponent)” was changed by another app"
-        alert.informativeText = gone ? "Use Save a Copy to keep your changes." : "Saving puts your version in its place. The other version goes to the Trash."
+        alert.informativeText = gone ? "Use Save a Copy to keep your changes." : "Saving puts your version in its place, without the changes of the other app. That version goes to the Trash."
         alert.addButton(withTitle: gone ? "OK" : "Cancel")
         if !gone { alert.addButton(withTitle: "Save Anyway") }
         guard alert.runModal() == .alertSecondButtonReturn else { return false }

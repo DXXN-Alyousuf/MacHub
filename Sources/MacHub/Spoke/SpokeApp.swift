@@ -5,6 +5,8 @@ import AppKit
     let wheel = WheelController()
     lazy var monitor = DragMonitor(wheel: wheel)
     private var finderHotKeyID: UInt32?
+    /// Quitting goes on although a file has changes: the user has said so.
+    private var leavingFiles = false
     private lazy var quill = QuillController()
 
     /// Plain AppKit: a SwiftUI `App` needs a scene, and its placeholder opened an empty Settings window at every start.
@@ -77,12 +79,25 @@ import AppKit
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if FileDesk.shared.changed {
-            // Saving takes a moment, so quitting starts again after it.
-            DispatchQueue.main.async { FileDesk.shared.leave { NSApp.terminate(nil) } }
+        if FileDesk.shared.changed || FileDesk.shared.saving, !leavingFiles {
+            // Saving takes a moment, so quitting starts again after it. "Don't Save" is only meant for this time: something else may still stop it.
+            DispatchQueue.main.async {
+                FileDesk.shared.leave { [self] in
+                    leavingFiles = true
+                    NSApp.terminate(nil)
+                    leavingFiles = false
+                }
+            }
             return .terminateCancel
         }
-        return BackgroundEditor.shared.mayDiscard() ? .terminateNow : .terminateCancel
+        guard BackgroundEditor.shared.mayDiscard() else { return .terminateCancel }
+        guard ActionRunner.jobs > 0 else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Mac Hub is still working"
+        alert.informativeText = "If you quit now, the files it is making won't be there. Your originals stay as they are."
+        alert.addButton(withTitle: "Keep Working")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) { FFmpeg.stopAll() }

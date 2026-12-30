@@ -89,7 +89,7 @@ private func quarters() -> CGImage {
 @Suite struct TextEditingTests {
     @Test func textIsWrittenAsItWasRead() throws {
         let files: [Data] = [Data("a\nb\n".utf8), Data("a\r\nb\r\n".utf8), Data("a\rb".utf8), Data([0xEF, 0xBB, 0xBF]) + Data("mark\r\n".utf8), Data("mixed\r\nends\nhere".utf8), Data(),
-                             "Größe\r\n".data(using: .windowsCP1252)!, "wide ✓\n".data(using: .utf16)!, "smile 👩‍👩‍👧 e\u{301}\n".data(using: .utf8)!]
+                             "Größe\r\n".data(using: .windowsCP1252)!, "wide ✓\n".data(using: .utf16)!, Data([0xFE, 0xFF]) + "wide ✓\n".data(using: .utf16BigEndian)!, "smile 👩‍👩‍👧 e\u{301}\n".data(using: .utf8)!]
         for data in files {
             let (text, style) = TextStyle.read(data)
             #expect(style.data(text).data == data, "\([UInt8](data.prefix(12))) \(style)")
@@ -122,7 +122,32 @@ private func quarters() -> CGImage {
     }
 }
 
+extension TextEditingTests {
+    /// macOS reads the words around a picture and drops the picture, so such a file may not be written over.
+    @MainActor @Test func anRTFWithMoreInItStaysAsItIs() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "a.rtf")
+        for (inside, more) in [("", false), ("{\\pict\\pngblip 00}", true), ("{\\header top}", true), ("{\\footnote low}", true), ("\\cols2 ", true), ("\\cols1 ", false), ("\\picturesque ", false)] {
+            try "{\\rtf1\\ansi{\\fonttbl\\f0 Helvetica;}\\f0 Hello \(inside)there}".write(to: file, atomically: true, encoding: .utf8)
+            let editor = TextFileEditor(try TextFileEditor.load(file, kind: Converter.kind(of: file)), ext: "rtf")
+            #expect((editor.copyOnly != nil) == more, "\(inside)")
+        }
+    }
+}
+
 @Suite struct TableEditingTests {
+    /// When another app writes the workbook meanwhile, "Save Anyway" may not put values into other rows of the new one.
+    @MainActor @Test func changesGoIntoTheWorkbookThatWasOpened() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "b.xlsx")
+        try DataDocs.writeXLSX([(name: "One", rows: [["Ann", "1"], ["Bob", "2"]])]).write(to: file)
+        let editor = TableEditor(try TableEditor.load(file), source: file)
+        editor.set(.init(row: 1, col: 1), to: "20")
+        try DataDocs.writeXLSX([(name: "One", rows: [["New", "0"], ["Ann", "1"], ["Bob", "2"]])]).write(to: file)
+        try SafeSave.replace(file, backup: false, write: try editor.output())
+        #expect(try Workbook.read(file).sheets[0].rows == [["Ann", "1"], ["Bob", "20"]])
+    }
+
     @MainActor @Test func onlyChangedCellsAreWritten() throws {
         let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
         let csv = dir.appending(path: "t.csv")
@@ -247,6 +272,47 @@ private func quarters() -> CGImage {
         #expect(rgb(out, 50, 25)[1] > 60 && near(rgb(out, 150, 80), [255, 255, 255]))
     }
 
+    /// Nothing of a see-through picture may shine through the squares.
+    @Test func squaresCoverSeeThroughPictures() throws {
+        func picture(_ secret: Bool) -> CGImage {
+            let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.9))
+            // Fine lines, one way or the other.
+            for i in stride(from: 0, to: secret ? 200 : 100, by: 4) { ctx.fill(secret ? CGRect(x: i, y: 0, width: 2, height: 100) : CGRect(x: 0, y: i, width: 200, height: 2)) }
+            return ctx.makeImage()!
+        }
+        var e = PhotoEdit()
+        e.marks = [PhotoMark(kind: .blocks, points: [.zero, CGPoint(x: 200, y: 100)])]
+        let out = try e.render(picture(true), full: size)
+        let c = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 800, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.draw(out, in: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let p = c.data!.assumingMemoryBound(to: UInt8.self)
+        // Beside each other, the lines are gone: only the edges of the squares differ.
+        var jumps = 0
+        for x in 1..<200 where abs(Int(p[50 * 800 + x * 4 + 3]) - Int(p[50 * 800 + (x - 1) * 4 + 3])) > 40 { jumps += 1 }
+        #expect(jumps < 25, "\(jumps)")
+    }
+
+    /// Mac Hub writes 8 bits for each colour and no layers. A file with more is not written over.
+    @MainActor @Test func finePhotosAreNotWrittenOver() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let ctx = CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 16, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)!
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+        for (cg, type, copy) in [(ctx.makeImage()!, UTType.tiff, true), (ctx.makeImage()!, .png, true), (Sample.picture(), .png, false), (Sample.picture(), .jpeg, false), (Sample.picture(), UTType("com.adobe.photoshop-image")!, true)] {
+            let file = dir.appending(path: "p.\(type.preferredFilenameExtension ?? "psd")")
+            try? FileManager.default.removeItem(at: file)
+            let dest = try #require(CGImageDestinationCreateWithURL(file as CFURL, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(dest, cg, nil)
+            #expect(CGImageDestinationFinalize(dest))
+            let editor = PhotoEditor(try PhotoEditor.load(file), source: file)
+            #expect((editor.copyOnly != nil) == copy, "\(file.lastPathComponent) \(cg.bitsPerComponent)")
+            let out = dir.appending(path: "out.\(editor.ext)")
+            editor.change { $0.light = 0.2 }
+            try editor.output()(out)
+            #expect(try ImageTools.picture(out).width == cg.width)
+        }
+    }
+
     @Test func colourChangesDoSomething() throws {
         let plain = quarters()
         for (name, path) in [("light", \PhotoEdit.light), ("contrast", \.contrast), ("colour", \.colour), ("warmth", \.warmth)] as [(String, WritableKeyPath<PhotoEdit, Double>)] {
@@ -315,6 +381,74 @@ private func quarters() -> CGImage {
             #expect(rgb(shot, Int(there.midX * k), Int(there.midY * k)) == [0, 0, 0], "\(rotation)")
             #expect(rgb(shot, shot.width - 4, 4) == [255, 255, 255])
         }
+    }
+
+    /// Three pages with links, bookmarks and a form. Blacked out on the first, the word must be nowhere in the file, and the rest must still work.
+    @Test func blackingOutLeavesTheRestAlone() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "f.pdf")
+        func text(_ s: String) -> String { let t = "BT /F1 24 Tf 72 700 Td (\(s)) Tj ET"; return "<< /Length \(t.utf8.count) >>\nstream\n\(t)\nendstream" }
+        func link(_ page: Int) -> String { "<< /Type /Annot /Subtype /Link /Rect [72 600 200 620] /Border [0 0 0] /Dest [\(page) 0 R /XYZ 0 700 0] >>" }
+        let objects = ["<< /Type /Catalog /Pages 2 0 R /Outlines 10 0 R /AcroForm << /Fields [9 0 R] /DR << /Font << /F1 12 0 R >> >> /DA (/F1 12 Tf 0 g) >> >>",
+                       "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+                       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 12 0 R >> >> /Contents 6 0 R /Annots [\(link(4))] >>",
+                       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 12 0 R >> >> /Contents 7 0 R /Annots [\(link(3)) 9 0 R] >>",
+                       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 12 0 R >> >> /Contents 8 0 R /Annots [\(link(4))] >>",
+                       text("TOPSECRET"), text("Open page"), text("Last page"),
+                       "<< /Type /Annot /Subtype /Widget /FT /Tx /T (city) /V (Oslo) /DA (/F1 12 Tf 0 g) /Rect [72 500 300 520] /F 4 /P 4 0 R >>",
+                       "<< /Type /Outlines /First 11 0 R /Last 13 0 R /Count 2 >>",
+                       "<< /Title (TOPSECRET chapter) /Parent 10 0 R /Next 13 0 R /Dest [3 0 R /XYZ 0 700 0] >>",
+                       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                       "<< /Title (Last) /Parent 10 0 R /Prev 11 0 R /Dest [5 0 R /XYZ 0 700 0] >>",
+                       "<< /Title (TOPSECRET plan) /Author (Me) >>"]
+        var out = "%PDF-1.4\n", at: [Int] = []
+        for (i, o) in objects.enumerated() { at.append(out.utf8.count); out += "\(i + 1) 0 obj\n\(o)\nendobj\n" }
+        let table = out.utf8.count
+        out += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + at.map { String(format: "%010d 00000 n \n", $0) }.joined()
+        out += "trailer << /Size \(objects.count + 1) /Root 1 0 R /Info 14 0 R >>\nstartxref\n\(table)\n%%EOF"
+        try Data(out.utf8).write(to: file)
+
+        /// Everything in the file, also what is packed.
+        func all(_ url: URL) throws -> String {
+            let p = Process(), pipe = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            p.arguments = ["-I", "-c", """
+            import re, sys, zlib
+            d = open(sys.argv[1], "rb").read(); out = [d]
+            for m in re.finditer(rb"stream\\r?\\n", d):
+                try: out.append(zlib.decompressobj().decompress(d[m.end():]))
+                except zlib.error: pass
+            sys.stdout.buffer.write(b"\\n".join(out))
+            """, url.path]
+            p.standardOutput = pipe
+            try p.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return String(decoding: data, as: UTF8.self)
+        }
+        #expect(try all(file).contains("TOPSECRET"))
+
+        let editor = PDFEditor(try PDFEditor.load(file), ext: "pdf"), first = editor.rows[0].page
+        #expect(editor.doc.pageCount == 3 && first.string?.contains("TOPSECRET") == true)
+        let pages = dir.appending(path: "some.pdf")
+        try BlackOut.finished(editor.doc, pages: [editor.rows[1].page], clean: false).write(to: pages)
+        #expect(try !all(pages).contains("TOPSECRET"), "a link took the first page along")
+        editor.add(BlackOut.box(CGRect(x: 60, y: 690, width: 250, height: 40)), to: first)
+        try BlackOut.finished(editor.doc, pages: [first], clean: false).write(to: pages)
+        #expect(try !all(pages).contains("TOPSECRET"), "taken out as a page of its own")
+        try editor.output()(file)
+        #expect(try !all(file).contains("TOPSECRET"))
+
+        let saved = try #require(PDFDocument(url: file)), second = try #require(saved.page(at: 1)), last = try #require(saved.page(at: 2))
+        #expect(saved.pageCount == 3 && second.string?.contains("Open page") == true && last.string?.contains("Last page") == true)
+        #expect(second.annotations.first { $0.type == "Widget" }?.widgetStringValue == "Oslo", "\(second.annotations)")
+        func target(_ page: PDFPage) -> PDFPage? {
+            let link = page.annotations.first { $0.type == "Link" }
+            return (link?.action as? PDFActionGoTo)?.destination.page ?? link?.destination?.page
+        }
+        #expect(target(second) === saved.page(at: 0) && target(last) === second)
+        let marks = saved.outlineRoot
+        #expect(marks?.numberOfChildren == 1 && marks?.child(at: 0)?.label == "Last" && marks?.child(at: 0)?.destination?.page === last)
     }
 
     @Test func pagesMoveTurnAndComeBack() throws {
@@ -399,6 +533,25 @@ private func quarters() -> CGImage {
         #expect(frame.lastPathComponent.hasSuffix("(frame).png") && ImageTools.picturesAreReadable(frame))
     }
 
+    /// Cutting doesn't make a sound worse: 24 bits stay 24, and an MP3 isn't packed a second time.
+    @Test func aCutKeepsTheQuality() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let wav = dir.appending(path: "t.wav"), cover = dir.appending(path: "c.png")
+        try Sample.wav(wav)
+        _ = try Converter.write(Sample.picture(64, 64), type: .png, to: cover)
+        for (ext, codec) in [("wav", "pcm_s24le"), ("wav", "pcm_f32le"), ("aiff", "pcm_s24be"), ("caf", "pcm_s24le"), ("flac", "flac"), ("mp3", "libmp3lame"), ("ac3", "ac3")] {
+            let file = dir.appending(path: "\(codec).\(ext)"), out = dir.appending(path: "\(codec)-out.\(ext)")
+            _ = try FFmpeg.make(wav, out: file, seconds: nil, tries: [["-c:a", codec]])
+            try MediaEdit(start: 0.5, end: 1.5).write(file, isVideo: false, to: out)
+            let info = try FFmpeg.info(out)
+            #expect(info.audio == (codec == "libmp3lame" ? "mp3" : codec) && abs((info.seconds ?? 0) - 1) < 0.1, "\(ext) \(codec): \(info)")
+            let slow = dir.appending(path: "\(codec)-slow.\(ext)")
+            try MediaEdit(start: 0.5, end: 1.5, speed: 0.5).write(file, isVideo: false, to: slow)
+            let half = try FFmpeg.info(slow)
+            #expect(half.audio == info.audio && abs((half.seconds ?? 0) - 2) < 0.1, "\(ext) \(codec): \(half)")
+        }
+    }
+
     @Test func aFileThatMacOSCannotPlayIsMadePlayable() throws {
         let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
         let mp4 = try movie(in: dir)
@@ -466,8 +619,14 @@ extension ImageTools {
         #expect(!desk.changed && UpdateCheck.unfinished?.contains("editing") != true)
         editor.textView.insertText("two ", replacementRange: NSRange(location: 0, length: 0))
         #expect(desk.changed && UpdateCheck.unfinished?.contains("editing") == true)
-        var worked: Bool?
+        var worked: Bool?, again: Bool?
         desk.save(copy: true) { worked = $0 }
+        // While it saves, nothing may take the file away.
+        desk.save(copy: false) { again = $0 }
+        desk.choose(.view)
+        var left = false
+        desk.leave { left = true }
+        #expect(desk.saving && again == false && desk.mode == .edit && !left && desk.editor === editor)
         try await wait("copy") { worked != nil }
         #expect(worked == true && (try? String(contentsOf: dir.appending(path: "note (edited).txt"), encoding: .utf8)) == "two one\r\n")
         #expect(try String(contentsOf: file, encoding: .utf8) == "one\r\n")

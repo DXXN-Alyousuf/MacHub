@@ -4,20 +4,20 @@ import SwiftUI
 /// How a text file was written, so that it is written the same way again.
 struct TextStyle: Equatable {
     var encoding = String.Encoding.utf8
-    /// The three bytes that some Windows programs put in front of UTF-8.
-    var mark = false
+    /// The bytes in front of the text that tell its encoding, if there are any.
+    var mark = Data()
     /// What ends a line. nil: the file mixes them, so they stay as they are.
     var newline: String? = "\n"
 
     static func read(_ data: Data) -> (text: String, style: TextStyle) {
-        let (raw, encoding) = TextFile.decode(data)
+        let (raw, encoding, mark) = TextFile.decode(data)
         var both = 0, feeds = 0, returns = 0, last: UInt16 = 0
         for c in raw.utf16 {
             if c == 10 { if last == 13 { both += 1; returns -= 1 } else { feeds += 1 } }
             if c == 13 { returns += 1 }
             last = c
         }
-        var style = TextStyle(encoding: encoding, mark: data.starts(with: [0xEF, 0xBB, 0xBF]))
+        var style = TextStyle(encoding: encoding, mark: mark)
         style.newline = [both, feeds, returns].filter { $0 > 0 }.count > 1 ? nil : both > 0 ? "\r\n" : returns > 0 ? "\r" : "\n"
         guard let end = style.newline, end != "\n" else { return (raw, style) }
         return (raw.replacingOccurrences(of: end, with: "\n"), style)
@@ -30,7 +30,7 @@ struct TextStyle: Equatable {
             s = s.replacingOccurrences(of: "\r\n", with: "\n")
             if newline != "\n" { s = s.replacingOccurrences(of: "\n", with: newline) }
         }
-        if let d = s.data(using: encoding) { return ((mark ? Data([0xEF, 0xBB, 0xBF]) : Data()) + d, true) }
+        if let d = s.data(using: encoding) { return (mark + d, true) }
         return (Data(s.utf8), false)
     }
 }
@@ -72,7 +72,8 @@ enum JSONText {
 final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
     enum Loaded {
         case plain(String, TextStyle)
-        case rich(NSAttributedString, [NSAttributedString.DocumentAttributeKey: Any])
+        /// `loses`: macOS leaves out parts of the file, so it may not be written over.
+        case rich(NSAttributedString, [NSAttributedString.DocumentAttributeKey: Any], loses: Bool)
     }
     /// Text formats that keep everything when macOS writes them.
     nonisolated private static let keeps: Set<String> = ["rtf", "rtfd"]
@@ -94,13 +95,19 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
 
     var hasHistory: Bool { false }
 
+    /// Pictures, headers, footnotes, comments, changes and columns in an RTF: macOS reads the text around them and drops the rest.
+    nonisolated static func hasMore(_ rtf: Data) -> Bool {
+        String(decoding: rtf, as: UTF8.self).range(of: #"\\(pict|object|shp|header[lrf]?|footer[lrf]?|footnote|annotation|revised|deleted|cols[2-9])(?![a-z])"#, options: .regularExpression) != nil
+    }
+
     nonisolated static func load(_ url: URL, kind: Converter.Kind) throws -> Loaded {
         let ext = url.pathExtension.lowercased()
         if kind == .richText, !["html", "htm", "xhtml"].contains(ext) {
-            guard keeps.contains(ext) else { return .rich(try Converter.onMain { try TextDocs.load(url) }, [:]) }
+            guard keeps.contains(ext) else { return .rich(try Converter.onMain { try TextDocs.load(url) }, [:], loses: false) }
             var found: NSDictionary?
             let text = try NSAttributedString(url: url, options: [:], documentAttributes: &found)
-            return .rich(text, found as? [NSAttributedString.DocumentAttributeKey: Any] ?? [:])
+            let raw = try? Data(contentsOf: url.hasDirectoryPath ? url.appendingPathComponent("TXT.rtf") : url)
+            return .rich(text, found as? [NSAttributedString.DocumentAttributeKey: Any] ?? [:], loses: raw.map(hasMore) ?? false)
         }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard size <= 30_000_000 else { throw Converter.Failure(message: "\(url.lastPathComponent) is too big to edit here") }
@@ -124,12 +131,12 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
             textView.font = ["", "txt", "text", "md", "markdown"].contains(ext) ? .systemFont(ofSize: 14) : .monospacedSystemFont(ofSize: 13, weight: .regular)
             textView.textColor = .textColor
             textView.string = text
-        case .rich(let text, let attributes):
+        case .rich(let text, let attributes, let loses):
             self.attributes = attributes
             isRich = true
             let own = Self.keeps.contains(ext)
             self.ext = own ? ext : ["docx", "odt", "doc"].contains(ext) ? ext : "docx"
-            copyOnly = own ? nil : "This kind of document can hold more than Mac Hub knows, such as comments and headers. So the original stays as it is, and your changes go into a copy."
+            copyOnly = own && !loses ? nil : "This \(own ? "document holds" : "kind of document can hold") more than Mac Hub knows, such as pictures, comments or headers. So the original stays as it is, and your changes go into a copy."
             textView.isRichText = true
             textView.importsGraphics = ext == "rtfd"
             textView.usesAdaptiveColorMappingForDarkAppearance = true

@@ -13,10 +13,13 @@ struct MediaEdit: Equatable {
     /// Endings that a cut can be written to.
     static let writes: Set<String> = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "mpg", "flv", "ts", "3gp", "mp3", "m4a", "wav", "flac", "aac", "aiff", "ogg", "opus", "caf", "wma", "ac3", "m4r"]
 
+    /// Endings that are cut without loss, as long as the speed stays.
+    static let exact: Set<String> = ["mp4", "mov", "m4v", "m4a", "m4r", "mp3", "aac", "ac3", "wav", "aiff", "caf", "flac"]
+
     func write(_ input: URL, isVideo: Bool, to out: URL) throws {
         let ext = Converter.normalize(out.pathExtension)
         // Apple's own formats are cut without making the picture anew, so nothing is lost.
-        if ["mp4", "mov", "m4v", "m4a"].contains(ext) {
+        if ["mp4", "mov", "m4v", "m4a", "m4r"].contains(ext) {
             do { return try cut(input, isVideo: isVideo, ext, to: out) } catch {
                 try? FileManager.default.removeItem(at: out)
                 if Task.isCancelled { throw error }
@@ -24,7 +27,7 @@ struct MediaEdit: Equatable {
         }
         let info = try FFmpeg.info(input), range = ["-ss", String(format: "%.3f", start), "-t", String(format: "%.3f", end - start)]
         if isVideo, muted, info.video == nil { throw Converter.Failure(message: "Nothing would be left") }
-        let ways = isVideo ? Media.movie(ext, info, copies: false) : [["-map", "0:a:0", "-vn"] + (Media.sound(ext) ?? [])]
+        let ways = isVideo ? Media.movie(ext, info, copies: false) : Media.cut(ext, info, copies: speed == 1)
         _ = try FFmpeg.make(input, out: out, seconds: (end - start) / speed, before: range, tries: ways.map(paced))
     }
 
@@ -33,7 +36,10 @@ struct MediaEdit: Equatable {
         var out = args
         if speed != 1 {
             let slower = "setpts=(PTS-STARTPTS)/\(speed)"
-            if let i = out.firstIndex(of: "-vf"), i + 1 < out.count { out[i + 1] = slower + "," + out[i + 1] } else if !out.contains("-vn") { out += ["-vf", slower] }
+            if let i = out.firstIndex(of: "-vf"), i + 1 < out.count { out[i + 1] = slower + "," + out[i + 1] }
+            else if !out.contains("-vn"), !out.contains("attached_pic") { out += ["-vf", slower] }
+            // Subtitles would keep their old times.
+            if let i = out.firstIndex(of: "0:s?") { out.removeSubrange(i - 1...i) }
             // One step of it goes from half to double.
             var rest = speed, steps: [String] = []
             while rest < 0.5 { steps.append("atempo=0.5"); rest /= 0.5 }
@@ -57,19 +63,20 @@ struct MediaEdit: Equatable {
         guard !mix.tracks.isEmpty else { throw Converter.Failure(message: "Nothing would be left") }
         if speed != 1 { mix.scaleTimeRange(CMTimeRange(start: .zero, duration: mix.duration), toDuration: CMTimeMultiplyByFloat64(mix.duration, multiplier: 1 / speed)) }
         let preset = speed == 1 ? AVAssetExportPresetPassthrough : isVideo ? AVAssetExportPresetHighestQuality : AVAssetExportPresetAppleM4A
-        try MediaDocs.export(mix, name: input.lastPathComponent, preset: preset, type: ext == "mov" ? .mov : ext == "m4v" ? .m4v : ext == "m4a" ? .m4a : .mp4, to: out, metadata: asset.metadata)
+        try MediaDocs.export(mix, name: input.lastPathComponent, preset: preset, type: ext == "mov" ? .mov : ext == "m4v" ? .m4v : ["m4a", "m4r"].contains(ext) ? .m4a : .mp4, to: out, metadata: asset.metadata)
     }
 }
 
 /// Cut, speed up, slow down and silence a video or a sound.
 @MainActor @Observable
 final class MediaEditor: NSObject, FileEditor {
-    struct Loaded { let playable: URL, seconds: Double, isVideo: Bool }
+    struct Loaded { let playable: URL, seconds: Double, isVideo: Bool; var subtitles = false }
 
     let copyOnly: String?
     let ext: String
     let seconds: Double
     let isVideo: Bool
+    private let subtitles: Bool
     private(set) var edit: MediaEdit
     private(set) var position = 0.0
     private(set) var savingFrame = false
@@ -81,6 +88,12 @@ final class MediaEditor: NSObject, FileEditor {
     @ObservationIgnored private var observer: Any?
 
     var version: Int { history.version }
+    /// What saving costs, or nil.
+    var loss: String? {
+        let anew = edit.speed != 1 || !MediaEdit.exact.contains(Converter.normalize(ext)) ? "\(isVideo ? "Picture and sound are" : "The sound is") made anew for this, which costs a little quality." : nil
+        let all = [anew, subtitles ? "The subtitles in this file can't come along." : nil].compactMap { $0 }
+        return all.isEmpty ? nil : all.joined(separator: " ")
+    }
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
 
@@ -89,13 +102,15 @@ final class MediaEditor: NSObject, FileEditor {
         let playable = Media.apple.contains(url.pathExtension.lowercased()) && AVURLAsset(url: url).isPlayable ? url : try Media.playable(url, in: work)
         let seconds = CMTimeGetSeconds(AVURLAsset(url: playable, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]).duration)
         guard seconds.isFinite, seconds > 0.05 else { throw Converter.Failure(message: "\(url.lastPathComponent) has no length, so it can't be cut") }
-        return Loaded(playable: playable, seconds: seconds, isVideo: isVideo)
+        let words = playable == url && [AVMediaType.subtitle, .text, .closedCaption].contains { !AVURLAsset(url: url).tracks(withMediaType: $0).isEmpty }
+        return Loaded(playable: playable, seconds: seconds, isVideo: isVideo, subtitles: words)
     }
 
     init(_ loaded: Loaded, source: URL) {
         self.source = source
         seconds = loaded.seconds
         isVideo = loaded.isVideo
+        subtitles = loaded.subtitles
         edit = MediaEdit(end: loaded.seconds)
         let own = source.pathExtension.lowercased(), can = MediaEdit.writes.contains(Converter.normalize(own))
         ext = can ? own : loaded.isVideo ? "mp4" : "m4a"
@@ -195,7 +210,7 @@ final class MediaEditor: NSObject, FileEditor {
     var canvas: AnyView { AnyView(Canvas(editor: self)) }
     var panel: AnyView { AnyView(Panel(editor: self)) }
 
-    static func clock(_ t: Double) -> String {
+    nonisolated static func clock(_ t: Double) -> String {
         let tenths = Int((max(t, 0) * 10).rounded()), s = tenths / 10
         return (s >= 3600 ? "\(s / 3600):" + String(format: "%02d", s / 60 % 60) : "\(s / 60)") + String(format: ":%02d.%d", s % 60, tenths % 10)
     }
@@ -291,6 +306,7 @@ final class MediaEditor: NSObject, FileEditor {
                     Toggle("No sound", isOn: Binding(get: { editor.edit.muted }, set: { new in editor.change { $0.muted = new } })).toggleStyle(RowToggle())
                 }
             }
+            if let loss = editor.loss { Hint(loss) }
             if editor.isVideo {
                 Card(title: "Picture", symbol: "photo") {
                     HStack {

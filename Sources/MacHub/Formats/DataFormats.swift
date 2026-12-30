@@ -223,8 +223,14 @@ struct YAML {
         if (c == "|" || c == ">"), s.dropFirst().allSatisfy({ "+-0123456789".contains($0) }) { return textBlock(s, indent) }
         var all = s
         if c == "{" || c == "[" || c == "\"" || c == "'" {
-            func done(_ t: String) -> Bool { c == "\"" || c == "'" ? Self.closes(t) : Self.balanced(t) }
-            while !done(all) { at += 1; guard at < lines.count else { at -= 1; throw fail("A bracket or quote isn't closed") }; all += " " + lines[at].text }
+            var open = Open(c)
+            open.read(s.dropFirst())
+            while !open.closed {
+                at += 1
+                guard at < lines.count else { at -= 1; throw fail("A bracket or quote isn't closed") }
+                all += " " + lines[at].text
+                open.read(" " + lines[at].text)
+            }
             var f = Flow(all)
             let v = try f.value(0)
             f.space()
@@ -240,21 +246,32 @@ struct YAML {
         return DataFormats.scalar(all)
     }
 
-    private static func closes(_ t: String) -> Bool {
-        let c = Array(t); var i = 1
-        while i < c.count { if c[i] == "\\", c[0] == "\"" { i += 2; continue }; if c[i] == c[0] { if c[0] == "'", i + 1 < c.count, c[i + 1] == "'" { i += 2; continue }; return true }; i += 1 }
-        return false
-    }
-    private static func balanced(_ t: String) -> Bool {
-        var level = 0, quote: Character?, last: Character = " ", skip = false
-        for c in t {
-            if skip { skip = false; continue }
-            if let q = quote { if c == "\\", q == "\"" { skip = true } else if c == q { quote = nil } }
-            else if (c == "\"" || c == "'") && " [{,:".contains(last) { quote = c }
-            else if c == "{" || c == "[" { level += 1 } else if c == "}" || c == "]" { level -= 1 }
-            last = c
+    /// Follows a bracket or a quote over as many lines as it takes. Each line is read once.
+    private struct Open {
+        private let first: Character
+        private var level = 1, quote: Character?, last: Character = " ", skip = false, maybe = false
+        private(set) var closed = false
+        init(_ c: Character) { first = c; last = c }
+
+        mutating func read(_ t: some StringProtocol) {
+            if first == "\"" || first == "'" {
+                for c in t where !closed {
+                    if skip { skip = false } else if maybe { if c == "'" { maybe = false } else { closed = true } }
+                    else if c == "\\", first == "\"" { skip = true }
+                    else if c == first { if c == "'" { maybe = true } else { closed = true } }      // '' stands for one ' inside
+                }
+                closed = closed || maybe
+                return
+            }
+            for c in t {
+                if skip { skip = false; continue }
+                if let q = quote { if c == "\\", q == "\"" { skip = true } else if c == q { quote = nil } }
+                else if (c == "\"" || c == "'") && " [{,:".contains(last) { quote = c }
+                else if c == "{" || c == "[" { level += 1 } else if c == "}" || c == "]" { level -= 1 }
+                last = c
+            }
+            closed = level <= 0
         }
-        return level <= 0
     }
     private func quoted(_ s: String) throws -> String { var f = Flow(s); return try f.value(0) as? String ?? s }
 
@@ -383,7 +400,7 @@ struct TOML {
     }
 
     private mutating func document() throws -> Table {
-        let root = Table(); var here = root
+        let root = Table(); var here = root, level = 0      // how deep `here` can be
         while true {
             space(lines: true)
             guard let x = now else { return root }
@@ -392,6 +409,7 @@ struct TOML {
                 let path = try keys()
                 guard ahead(many ? "]]" : "]") else { throw fail() }
                 i += many ? 2 : 1
+                level = path.count * 2
                 let parent = try walk(root, path.dropLast()), name = path.last!
                 if many {
                     let list = parent.values[name] as? List ?? List()
@@ -406,7 +424,7 @@ struct TOML {
                 let path = try keys()
                 guard now == "=" else { throw fail() }
                 i += 1
-                let v = try value(0), t = try walk(here, path.dropLast())
+                let v = try value(level + path.count), t = try walk(here, path.dropLast())
                 guard t.values[path.last!] == nil else { throw fail("“\(path.last!)” is there twice") }
                 t.values[path.last!] = v
             }
@@ -490,7 +508,7 @@ struct TOML {
                 let path = try keys()
                 guard now == "=" else { throw fail() }
                 i += 1
-                try walk(t, path.dropLast()).values[path.last!] = value(depth + 1); space(lines: true)
+                try walk(t, path.dropLast()).values[path.last!] = value(depth + path.count); space(lines: true)
                 if now == "," { i += 1 } else if now != "}" { throw fail() }
             }
         }

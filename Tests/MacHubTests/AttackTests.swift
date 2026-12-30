@@ -152,6 +152,18 @@ import UniformTypeIdentifiers
         open("deep.md", "w").write("> " * 5000 + "x\\n" + "*" * 20000 + "\\n" + "[" * 20000)
         open("deep.toml", "w").write("a = " + "[" * 100000 + "]" * 100000)
         open("one.csv", "w").write("," * 300000 + "\\n" + "\\"" * 100001)
+        import zipfile
+        def book(name, sheets, sheet, tail=""):
+            with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("[Content_Types].xml", "<Types/>")
+                z.writestr("xl/workbook.xml", "<workbook><sheets>" + "".join('<sheet name="S%d" sheetId="%d" r:id="r"/>' % (i, i + 1) for i in range(sheets)) + "</sheets></workbook>")
+                z.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="r" Target="worksheets/s.xml"/></Relationships>')
+                z.writestr("xl/worksheets/s.xml", "<worksheet><sheetData>" + sheet + "</sheetData>" + tail + "</worksheet>")
+        far = "".join('<row r="%d"><c r="XFD%d"><v>1</v></c></row>' % (r, r) for r in range(1, 1048576, 4000)) + '<row r="1048576"><c r="XFD1048576"><v>1</v></c></row>'
+        book("far.xlsx", 1, far); book("many.xlsx", 5000, '<row r="1"><c r="A1"><v>1</v></c></row>' * 2000)
+        with zipfile.ZipFile("wide.ods", "w") as z:
+            z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+            z.writestr("content.xml", '<office:document-content><office:body><office:spreadsheet><table:table table:name="A">' + '<table:table-row table:number-rows-repeated="1000000"><table:table-cell table:number-columns-repeated="16000" office:value-type="string"><text:p>x</text:p></table:table-cell></table:table-row>' * 9 + '</table:table></office:spreadsheet></office:body></office:document-content>')
         open("lines.txt", "w").write("x" * 3000000)
         open("laughs.svg", "w").write('<!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa">' + "".join('<!ENTITY %s "%s">' % (chr(98 + i), ("&" + chr(97 + i) + ";") * 10) for i in range(9)) + ']><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>&j;</text></svg>')
         open("read.svg", "w").write('<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>&x;</text><image href="file:///etc/passwd" width="5" height="5"/></svg>')

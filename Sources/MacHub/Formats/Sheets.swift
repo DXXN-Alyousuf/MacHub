@@ -15,6 +15,8 @@ struct Workbook {
         var headers: Set<Cell> = []
         /// Cells that Excel shows as a date, as `rows` does too.
         var dates: Set<Cell> = []
+        /// Cells that hold words although they look like numbers, such as part numbers.
+        var words: Set<Cell> = []
         /// Where the sheet is inside the .xlsx.
         var path = ""
     }
@@ -29,7 +31,7 @@ struct Workbook {
         switch ext {
         case "ods", "ots": book = try OpenSheet.read(url)
         case "xls", "xlt": book = try OldExcel.read(url)
-        case _ where excel.contains(ext): book = try readExcel(url)
+        case _ where excel.contains(ext): book = try readExcel(Data(contentsOf: url, options: .mappedIfSafe))
         default:
             let text = try TextFile.read(url)
             book = Workbook(sheets: [Sheet(name: "", rows: DataDocs.parseCSV(text, delimiter: delimiter(ext, text)))])
@@ -47,16 +49,48 @@ struct Workbook {
         return count(";") > 0 ? ";" : count("\t") > 0 ? "\t" : ","
     }
 
-    /// Cells by place → a full table. A single cell far away must not make a table of billions.
-    static func table(_ cells: [Int: [Int: String]]) throws -> DataDocs.Table {
+    /// How many cells all sheets of a workbook may have together.
+    static let mostCells = 8_000_000
+    static let tooBig = Converter.Failure(message: "This sheet is too big to open here")
+
+    /// Cells by place → a full table. A single cell far away must not make a table of billions. `room` is how many more cells there may be.
+    static func table(_ cells: [Int: [Int: String]], room: inout Int) throws -> DataDocs.Table {
         guard let lastRow = cells.keys.max(), let lastCol = cells.values.compactMap({ $0.keys.max() }).max() else { return [] }
-        guard lastRow < 1_048_576, lastCol < 16_384, (lastRow + 1) * (lastCol + 1) <= 8_000_000 else {
-            throw Converter.Failure(message: "This sheet is too big to open here")
-        }
+        guard lastRow < 1_048_576, lastCol < 16_384, (lastRow + 1) * (lastCol + 1) <= room else { throw tooBig }
+        room -= (lastRow + 1) * (lastCol + 1)
+        let blank = Array(repeating: "", count: lastCol + 1)      // one for all the empty rows
         return (0...lastRow).map { r in
-            guard let row = cells[r] else { return Array(repeating: "", count: lastCol + 1) }
+            guard let row = cells[r] else { return blank }
             return (0...lastCol).map { row[$0] ?? "" }
         }
+    }
+
+    /// What was typed into a cell, the way a workbook keeps it. "1,5" is a number where people write it so, and sums would leave it out as a word.
+    static func typed(_ text: String, date: Bool, locale: Locale = .current) -> String {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { return text }
+        if date {
+            if serial(t, date1904: false) != nil { return t }
+            for style in [DateFormatter.Style.short, .medium, .long] {
+                for time in [DateFormatter.Style.none, .short, .medium] {
+                    let f = DateFormatter()
+                    f.locale = locale; f.timeZone = TimeZone(identifier: "UTC"); f.isLenient = false
+                    f.dateStyle = style; f.timeStyle = time
+                    if let d = f.date(from: t) { return formatter(time == .none ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss").string(from: d) }
+                }
+            }
+        }
+        if DataDocs.isNumber(t), let d = Double(t) { return DataDocs.plain(d) }
+        var s = t, share = false
+        if s.hasSuffix("%") { share = true; s = s.dropLast().trimmingCharacters(in: .whitespaces) }
+        let point = locale.decimalSeparator ?? ".", group = locale.groupingSeparator ?? ","
+        func safe(_ s: String) -> String { NSRegularExpression.escapedPattern(for: s) }
+        let space = group.allSatisfy(\.isWhitespace) ? "[ \u{A0}\u{202F}]" : group == "’" ? "[’']" : safe(group)
+        if s.range(of: "^-?[1-9][0-9]{0,2}(\(space)[0-9]{3})+(\(safe(point))[0-9]+)?$", options: .regularExpression) != nil {
+            s = s.replacingOccurrences(of: space, with: "", options: .regularExpression).replacingOccurrences(of: point, with: ".")
+        } else if s.range(of: "^-?(0|[1-9][0-9]*)\(safe(point))[0-9]+$", options: .regularExpression) != nil { s = s.replacingOccurrences(of: point, with: ".") }
+        guard DataDocs.isNumber(s), let d = Double(s) else { return text }
+        return DataDocs.plain(share ? d / 100 : d)
     }
 
     // MARK: Dates
@@ -106,8 +140,8 @@ struct Workbook {
         return DataDocs.plain(d)
     }
 
-    private static func readExcel(_ url: URL) throws -> Workbook {
-        let zip = try ZipFile(url)
+    static func readExcel(_ data: Data) throws -> Workbook {
+        let zip = try ZipFile(data: data)
         func parse(_ name: String, _ delegate: XMLParserDelegate) throws -> Bool {
             guard let data = try zip.data(name) else { return false }
             let p = XMLParser(data: data)
@@ -119,13 +153,14 @@ struct Workbook {
         _ = try parse("xl/styles.xml", styles)
         guard try parse("xl/workbook.xml", list) else { throw Converter.Failure(message: "Not a readable Excel workbook") }
         _ = try parse("xl/_rels/workbook.xml.rels", list)
-        var out: [Sheet] = []
+        var out: [Sheet] = [], room = mostCells, seen: Set<String> = []
         for (i, s) in list.sheets.enumerated() {
             var path = list.rels[s.rid] ?? "worksheets/sheet\(i + 1).xml"
             if path.hasPrefix("/") { path.removeFirst() } else { path = "xl/" + path }
-            let sp = SheetParser(shared: shared.items, dateStyles: styles.dates, date1904: list.date1904)
-            guard try parse(path, sp) else { continue }
-            var sheet = Sheet(name: s.name, rows: try table(sp.cells), formulas: sp.formulas, dates: sp.dates, path: path)
+            guard seen.insert(path).inserted else { continue }
+            let sp = SheetParser(shared: shared.items, styles: styles, date1904: list.date1904)
+            guard try parse(path, sp), sp.hasCells else { continue }      // a sheet can also be nothing but a chart
+            var sheet = Sheet(name: s.name, rows: try table(sp.cells, room: &room), formulas: sp.formulas, dates: sp.dates, words: sp.words, path: path)
             let parts = path.split(separator: "/"), rels = SheetList()
             _ = try parse(parts.dropLast().joined(separator: "/") + "/_rels/" + (parts.last ?? "") + ".rels", rels)
             for t in rels.rels.values where t.contains("/tables/") {
@@ -153,7 +188,7 @@ struct Workbook {
     }
 
     private final class Styles: NSObject, XMLParserDelegate {
-        var dates: Set<Int> = []
+        var dates: Set<Int> = [], words: Set<Int> = []
         private var custom: [Int: String] = [:], inCells = false, n = 0
         func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
             switch local(e) {
@@ -162,6 +197,7 @@ struct Workbook {
             case "xf" where inCells:
                 let id = a["numFmtId"].flatMap(Int.init) ?? 0
                 if (14...22).contains(id) || (45...47).contains(id) || custom[id].map(Workbook.isDate) == true { dates.insert(n) }
+                if id == 49 || custom[id] == "@" { words.insert(n) }
                 n += 1
             default: break
             }
@@ -170,13 +206,14 @@ struct Workbook {
     }
 
     private final class SheetParser: NSObject, XMLParserDelegate {
-        let shared: [String], dateStyles: Set<Int>, date1904: Bool
-        var cells: [Int: [Int: String]] = [:], formulas: [Cell: String] = [:], dates: Set<Cell> = []
+        let shared: [String], dateStyles: Set<Int>, wordStyles: Set<Int>, date1904: Bool
+        var cells: [Int: [Int: String]] = [:], formulas: [Cell: String] = [:], dates: Set<Cell> = [], words: Set<Cell> = [], hasCells = false
         private var at = Cell(row: -1, col: -1), type = "", style = 0, text = "", formula: String?, inside = ""
-        init(shared: [String], dateStyles: Set<Int>, date1904: Bool) { self.shared = shared; self.dateStyles = dateStyles; self.date1904 = date1904 }
+        init(shared: [String], styles: Styles, date1904: Bool) { self.shared = shared; dateStyles = styles.dates; wordStyles = styles.words; self.date1904 = date1904 }
 
         func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
             switch local(e) {
+            case "sheetData": hasCells = true
             case "row": at = Cell(row: a["r"].flatMap(Int.init).map { min(max($0, 1), 1 << 30) - 1 } ?? at.row + 1, col: -1)
             case "c":
                 at = a["r"].flatMap(Workbook.cell) ?? Cell(row: max(at.row, 0), col: at.col + 1)      // a place is optional
@@ -201,6 +238,7 @@ struct Workbook {
                 default: break
                 }
                 if dateStyles.contains(style) { dates.insert(at) }
+                if wordStyles.contains(style) || (["s", "str", "inlineStr"].contains(type) && formula == nil && DataDocs.isNumber(value)) { words.insert(at) }
                 if let formula { formulas[at] = formula }
                 if !value.isEmpty { cells[at.row, default: [:]][at.col] = value }
             default: break
@@ -247,12 +285,12 @@ struct Workbook {
     // MARK: Change cells in an .xlsx and leave everything else as it is
 
     /// Fonts, colours, charts, column widths and formulas all stay: only the changed cells are written anew.
-    func saveChanges(_ changes: [Int: [Cell: String]], of original: URL, to out: URL) throws {
-        let zip = try ZipFile(original)
+    func saveChanges(_ changes: [Int: [Cell: String]], of original: Data, to out: URL) throws {
+        let zip = try ZipFile(data: original)
         var new: [String: Data] = [:]
         for (i, cells) in changes where sheets.indices.contains(i) && !cells.isEmpty {
             guard let old = try zip.data(sheets[i].path) else { throw ZipFile.bad() }
-            new[sheets[i].path] = try SheetPatch.apply(cells, to: old, dates: sheets[i].dates, date1904: date1904)
+            new[sheets[i].path] = try SheetPatch.apply(cells, to: old, dates: sheets[i].dates, words: sheets[i].words, date1904: date1904)
         }
         // Sums must follow the new numbers when Excel opens the file.
         if let old = try zip.data("xl/workbook.xml") { new["xl/workbook.xml"] = Data(Self.recalculating(String(decoding: old, as: UTF8.self)).utf8) }
@@ -282,16 +320,69 @@ struct Workbook {
     }
 }
 
+/// A CSV or TSV file that is being changed. Rows that nobody touched are written back as they were, byte for byte: with their quotes, spaces and line breaks.
+struct CSVFile {
+    let rows: DataDocs.Table, delimiter: String
+    private var newline = "\n", ends = true
+    /// Columns whose words always stand in quotes: other programs then know that "00123" isn't a number.
+    private var quoted: [Bool] = []
+    /// Rows that Mac Hub would write in another way. Rows with the same words can differ in the file, so they are kept in their order.
+    private var written: [[String]: [String]] = [:]
+    /// Rows that mean the same only as long as nothing around them changes: with a quote that is never closed.
+    private var loose: Set<[String]> = []
+
+    init(_ text: String, ext: String) {
+        delimiter = String(Workbook.delimiter(ext, text))
+        var raw: [ArraySlice<UInt8>] = [], bare: [Bool] = [], some: [Bool] = []
+        var marks: [[Bool]] = []
+        rows = DataDocs.parseCSV(text, delimiter: Character(delimiter)) { raw.append($0); marks.append($1) }
+        for (row, mark) in zip(rows, marks) {
+            while bare.count < row.count { bare.append(false); some.append(false) }
+            for i in row.indices { if mark[i] { some[i] = true } else if !row[i].isEmpty { bare[i] = true } }
+        }
+        quoted = zip(some, bare).map { $0 && !$1 }
+        func ending(_ r: ArraySlice<UInt8>) -> String { r.last == 10 ? (r.dropLast().last == 13 ? "\r\n" : "\n") : r.last == 13 ? "\r" : "" }
+        let endings = Dictionary(grouping: raw.map(ending)) { $0 }.mapValues(\.count).filter { !$0.key.isEmpty }
+        newline = endings.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key ?? "\n"
+        ends = raw.last.map { !ending($0).isEmpty } ?? true
+        // A line break of one half and one of the other make one together, when they come to stand side by side.
+        let halves = endings["\r"] != nil && endings.count > 1
+        for (row, mark) in zip(rows, marks) where halves || zip(row, mark).contains(where: { $0.utf8.first == 34 && !$1 }) { loose.insert(row) }
+        func was(_ i: Int) -> String { String(decoding: raw[i], as: UTF8.self) + (i == raw.count - 1 && !ends ? newline : "") }
+        for i in raw.indices where !was(i).utf8.elementsEqual(anew(rows[i]).utf8) { written[rows[i]] = [] }
+        for i in raw.indices where written[rows[i]] != nil { written[rows[i]]!.append(was(i)) }
+    }
+
+    private func anew(_ row: [String]) -> String { DataDocs.csv(row: row, delimiter: delimiter, quoted: quoted) + newline }
+
+    func text(_ new: DataDocs.Table) -> String {
+        var used: [[String]: Int] = [:]
+        let same = new == rows
+        var out = Array(new.map { row -> String in
+            guard let ways = written[row], same || !loose.contains(row) else { return anew(row) }
+            let n = used[row, default: 0]
+            used[row] = n + 1
+            return ways[min(n, ways.count - 1)]
+        }.joined().utf8)
+        // An empty last row would be gone without its line break.
+        if !ends, same || new.last?.count ?? 0 > 1 || new.last?.first?.isEmpty == false {
+            if out.last == 10 { out.removeLast() }
+            if out.last == 13 { out.removeLast() }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+}
+
 /// Writes changed cells into a sheet's XML. Everything between them is copied byte for byte.
 private struct SheetPatch {
     private struct Tag { var start: Int, end: Int, name: String, closing: Bool, empty: Bool }
     private let b: [UInt8]
     private var i = 0
 
-    static func apply(_ changes: [Workbook.Cell: String], to xml: Data, dates: Set<Workbook.Cell>, date1904: Bool) throws -> Data {
+    static func apply(_ changes: [Workbook.Cell: String], to xml: Data, dates: Set<Workbook.Cell>, words: Set<Workbook.Cell>, date1904: Bool) throws -> Data {
         guard !xml.starts(with: [0xFF, 0xFE]), !xml.starts(with: [0xFE, 0xFF]) else { throw Converter.Failure(message: "This workbook can't be changed in place: save it as a copy") }
         var p = SheetPatch(b: [UInt8](xml))
-        return try p.run(changes, dates, date1904)
+        return try p.run(changes, dates, words, date1904)
     }
     private init(b: [UInt8]) { self.b = b }
 
@@ -327,7 +418,7 @@ private struct SheetPatch {
         return String(s[r].drop { $0 != "\"" && $0 != "'" }.dropFirst().dropLast())
     }
 
-    private mutating func run(_ changes: [Workbook.Cell: String], _ dates: Set<Workbook.Cell>, _ date1904: Bool) throws -> Data {
+    private mutating func run(_ changes: [Workbook.Cell: String], _ dates: Set<Workbook.Cell>, _ words: Set<Workbook.Cell>, _ date1904: Bool) throws -> Data {
         var out: [UInt8] = [], copied = 0
         out.reserveCapacity(b.count + changes.count * 64)
         func add(_ s: String) { out += Array(s.utf8) }
@@ -338,8 +429,9 @@ private struct SheetPatch {
         func cell(_ row: Int, _ col: Int, _ text: String, _ p: String, style: String?) -> String {
             let open = "<\(p)c r=\"\(Workbook.column(col))\(row + 1)\"" + (style.map { " s=\"\(DataDocs.xmlEscape($0))\"" } ?? "")
             if text.isEmpty { return open + "/>" }
-            if dates.contains(Workbook.Cell(row: row, col: col)), let d = Workbook.serial(text, date1904: date1904) { return open + "><\(p)v>\(DataDocs.plain(d))</\(p)v></\(p)c>" }
-            if DataDocs.isNumber(text) { return open + "><\(p)v>\(text)</\(p)v></\(p)c>" }
+            let place = Workbook.Cell(row: row, col: col)
+            if dates.contains(place), let d = Workbook.serial(text, date1904: date1904) { return open + "><\(p)v>\(DataDocs.plain(d))</\(p)v></\(p)c>" }
+            if DataDocs.isNumber(text), !words.contains(place) { return open + "><\(p)v>\(text)</\(p)v></\(p)c>" }
             if text == "TRUE" || text == "FALSE" { return open + " t=\"b\"><\(p)v>\(text == "TRUE" ? 1 : 0)</\(p)v></\(p)c>" }
             return open + " t=\"inlineStr\"><\(p)is><\(p)t xml:space=\"preserve\">\(DataDocs.xmlEscape(text))</\(p)t></\(p)is></\(p)c>"
         }
@@ -411,7 +503,7 @@ private func local(_ e: String) -> String { Workbook.local(e) }
 /// OpenDocument spreadsheets, as LibreOffice writes them.
 enum OpenSheet {
     private final class Reader: NSObject, XMLParserDelegate {
-        var sheets: [(name: String, cells: [Int: [Int: String]])] = []
+        var sheets: [(name: String, cells: [Int: [Int: String]])] = [], filled = 0
         private var row = 0, col = 0, rowRepeat = 1, colRepeat = 1, text = "", value: String?, inCell = false, inP = false, inNote = 0, line: [Int: String] = [:]
         private func count(_ s: String?) -> Int { min(max(s.flatMap(Int.init) ?? 1, 1), 1_048_576) }
         func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
@@ -445,7 +537,12 @@ enum OpenSheet {
                 col = min(col + colRepeat, 1 << 30); inCell = false
             case "table:table-row":
                 // The last row is often "repeated" to the end of the sheet, but then it is empty.
-                if !line.isEmpty, !sheets.isEmpty { for r in row..<min(row + min(rowRepeat, 10_000), 1_048_576) { sheets[sheets.count - 1].cells[r] = line } }
+                if !line.isEmpty, !sheets.isEmpty, row < 1_048_576 {
+                    let end = min(row + min(rowRepeat, 10_000), 1_048_576)
+                    filled += end - row
+                    if filled > Workbook.mostCells { p.abortParsing(); return }
+                    for r in row..<end { sheets[sheets.count - 1].cells[r] = line }
+                }
                 row = min(row + rowRepeat, 1 << 30)
             default: break
             }
@@ -456,8 +553,9 @@ enum OpenSheet {
         guard let xml = try ZipFile(url).data("content.xml") else { throw Converter.Failure(message: "Not a readable OpenDocument file") }
         let r = Reader(), p = XMLParser(data: xml)
         p.delegate = r
-        guard p.parse() else { throw ZipFile.bad() }
-        return Workbook(sheets: try r.sheets.map { Workbook.Sheet(name: $0.name, rows: try Workbook.table($0.cells)) })
+        guard p.parse() else { throw r.filled > Workbook.mostCells ? Workbook.tooBig : ZipFile.bad() }
+        var room = Workbook.mostCells
+        return Workbook(sheets: try r.sheets.map { Workbook.Sheet(name: $0.name, rows: try Workbook.table($0.cells, room: &room)) })
     }
 
     static func write(_ sheets: [(name: String, rows: DataDocs.Table)]) -> Data {
@@ -499,13 +597,13 @@ enum OldExcel {
         let size = 1 << shift, sectors = b.count / size
         guard fatCount <= sectors else { throw failure }
         func at(_ sector: Int) -> Int { (sector + 1) * size }
-        var fatSectors = (0..<109).compactMap { b.u32(76 + $0 * 4) }, next = b.u32(68) ?? 0xFFFF_FFFE, seen = 0
-        while next < 0xFFFF_FFFA, seen <= sectors {      // more of the list, in big files
+        var fatSectors = (0..<109).compactMap { b.u32(76 + $0 * 4) }, next = b.u32(68) ?? 0xFFFF_FFFE, seen: Set<Int> = []
+        while next < 0xFFFF_FFFA, fatSectors.count < fatCount, seen.insert(next).inserted {      // more of the list, in big files
             for i in 0..<(size / 4 - 1) { if let s = b.u32(at(next) + i * 4) { fatSectors.append(s) } }
-            next = b.u32(at(next) + size - 4) ?? 0xFFFF_FFFE; seen += 1
+            next = b.u32(at(next) + size - 4) ?? 0xFFFF_FFFE
         }
         var fat: [Int] = []
-        for s in fatSectors where s < 0xFFFF_FFFA { for i in 0..<(size / 4) { fat.append(b.u32(at(s) + i * 4) ?? 0xFFFF_FFFF) } }
+        for s in fatSectors.prefix(fatCount) where s < 0xFFFF_FFFA { for i in 0..<(size / 4) { fat.append(b.u32(at(s) + i * 4) ?? 0xFFFF_FFFF) } }
         func chain(_ start: Int, _ table: [Int], _ read: (Int) -> Data?) -> Data {
             var out = Data(), s = start, n = 0
             while s < 0xFFFF_FFFA, n <= table.count, let part = read(s) { out += part; n += 1; s = table.indices.contains(s) ? table[s] : 0xFFFF_FFFE }
@@ -559,9 +657,10 @@ enum OldExcel {
             default: break
             }
         }
-        var sheets: [Workbook.Sheet] = []
+        var sheets: [Workbook.Sheet] = [], room = Workbook.mostCells
+        var places = Dictionary(records.enumerated().map { ($0.element.at, $0.offset) }, uniquingKeysWith: { first, _ in first })
         for (name, start) in names {
-            guard let from = records.firstIndex(where: { $0.at == start + 4 }) else { continue }
+            guard let from = places.removeValue(forKey: start + 4) else { continue }
             var cells: [Int: [Int: String]] = [:], pending: (Int, Int)?
             func put(_ r: Int, _ c: Int, _ v: String) { if !v.isEmpty { cells[r, default: [:]][c] = v } }
             func num(_ d: Double, _ style: Int) -> String {
@@ -591,7 +690,7 @@ enum OldExcel {
                 default: break
                 }
             }
-            sheets.append(Workbook.Sheet(name: name, rows: try Workbook.table(cells)))
+            sheets.append(Workbook.Sheet(name: name, rows: try Workbook.table(cells, room: &room)))
         }
         return Workbook(sheets: sheets, date1904: date1904)
     }

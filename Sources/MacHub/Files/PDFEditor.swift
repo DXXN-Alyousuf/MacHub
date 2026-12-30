@@ -35,24 +35,61 @@ enum BlackOut {
         return made
     }
 
-    /// The document as it should be saved. With black boxes, or `clean`, it is built anew, so that nothing of the old pages is left in the file.
-    static func finished(_ doc: PDFDocument, clean: Bool) throws -> Data {
-        let pages = (0..<doc.pageCount).compactMap { doc.page(at: $0) }
+    /// The document as it should be saved, or only `some` of its pages. With black boxes, or `clean`, it is built anew, so that nothing of the old pages is left in the file.
+    static func finished(_ doc: PDFDocument, pages some: [PDFPage]? = nil, clean: Bool) throws -> Data {
+        let pages = some ?? (0..<doc.pageCount).compactMap { doc.page(at: $0) }, hidden = Set(pages.filter { $0.annotations.contains(where: isOne) }.map(ObjectIdentifier.init))
         let failure = Converter.Failure(message: "Couldn't write the PDF")
-        guard clean || pages.contains(where: { $0.annotations.contains(where: isOne) }) else {
+        guard clean || some != nil || !hidden.isEmpty else {
             guard let data = doc.dataRepresentation() else { throw failure }
             return data
         }
         let new = PDFDocument()
+        var places: [ObjectIdentifier: PDFPage] = [:]
         for page in pages {
             let next: PDFPage?
-            if page.annotations.contains(where: isOne) {
+            if hidden.contains(ObjectIdentifier(page)) {
                 let cg = try picture(of: page), box = page.bounds(for: .cropBox), turned = page.rotation % 180 != 0
                 next = PDFPage(image: NSImage(cgImage: cg, size: turned ? NSSize(width: box.height, height: box.width) : box.size))
             } else { next = page.copy() as? PDFPage }
             guard let next else { throw failure }
             new.insert(next, at: new.pageCount)
+            places[ObjectIdentifier(page)] = next
         }
+        /// The same place in the new document. A page that became a picture has another corner to count from, so there it is the top.
+        func moved(_ d: PDFDestination?) -> PDFDestination? {
+            guard let d, let old = d.page, let page = places[ObjectIdentifier(old)] else { return nil }
+            let new = PDFDestination(page: page, at: hidden.contains(ObjectIdentifier(old)) ? CGPoint(x: 0, y: page.bounds(for: .cropBox).maxY) : d.point)
+            new.zoom = d.zoom
+            return new
+        }
+        // A link still holds on to the old page, with everything on it.
+        for page in pages where !hidden.contains(ObjectIdentifier(page)) {
+            guard let next = places[ObjectIdentifier(page)] else { continue }
+            for link in next.annotations where link.type == "Link" {
+                guard let old = (link.action as? PDFActionGoTo)?.destination ?? link.destination else { continue }
+                next.removeAnnotation(link)
+                guard let to = moved(old) else { continue }
+                let fresh = PDFAnnotation(bounds: link.bounds, forType: .link, withProperties: nil)
+                fresh.action = PDFActionGoTo(destination: to)
+                next.addAnnotation(fresh)
+            }
+        }
+        /// Bookmarks to a hidden page go: their names are often its words.
+        var left = 20_000
+        func bookmark(_ old: PDFOutline, _ depth: Int) -> PDFOutline? {
+            left -= 1
+            guard left > 0, depth < 40 else { return nil }
+            let mark = PDFOutline(), target = old.destination ?? (old.action as? PDFActionGoTo)?.destination
+            if let page = target?.page, hidden.contains(ObjectIdentifier(page)) { return nil }
+            mark.label = old.label
+            if let to = moved(target) { mark.destination = to } else if let web = old.action as? PDFActionURL { mark.action = web }
+            for i in 0..<old.numberOfChildren { if let child = old.child(at: i).flatMap({ bookmark($0, depth + 1) }) { mark.insertChild(child, at: mark.numberOfChildren) } }
+            mark.isOpen = old.isOpen
+            return target != nil && mark.destination == nil && mark.numberOfChildren == 0 ? nil : mark
+        }
+        if let root = doc.outlineRoot, let marks = bookmark(root, 0), marks.numberOfChildren > 0 { new.outlineRoot = marks }
+        // A title can name what is hidden.
+        if hidden.isEmpty { new.documentAttributes = doc.documentAttributes }
         guard let data = new.dataRepresentation() else { throw failure }
         return data
     }
@@ -231,10 +268,8 @@ final class PDFEditor: NSObject, FileEditor {
         let pages = chosen
         guard !pages.isEmpty else { return }
         do {
-            let new = PDFDocument()
-            for p in pages { if let copy = p.page.copy() as? PDFPage { new.insert(copy, at: new.pageCount) } }
             let out = Converter.uniqueURL(dir: source.deletingLastPathComponent(), base: source.deletingPathExtension().lastPathComponent + " (pages)", ext: "pdf")
-            try BlackOut.finished(new, clean: false).write(to: out)
+            try BlackOut.finished(doc, pages: pages.map(\.page), clean: false).write(to: out)
             Toast.show("Saved \(out.lastPathComponent)")
         } catch { Toast.show(error.localizedDescription, ok: false) }
     }
@@ -397,7 +432,7 @@ final class PDFEditor: NSObject, FileEditor {
             }
             Card(title: "Hide", symbol: "eye.slash") {
                 Toggle(isOn: Binding(get: { editor.tool == .blackOut }, set: { editor.tool = $0 ? .blackOut : .select })) { Text("Black Out") }.toggleStyle(.button)
-                Hint("Drag over what nobody should see. When you save, that page becomes a picture, so the words under the box are really gone from the file. The version before goes to the Trash with the words still in it: empty the Trash if nobody should find it.")
+                Hint("Drag over what nobody should see. When you save, that page becomes a picture, so the words under the box are really gone from the file. The bookmarks to that page, and the title and author of the PDF, go too. The version before goes to the Trash with the words still in it: empty the Trash if nobody should find it.")
             }
         }
     }

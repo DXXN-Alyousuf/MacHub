@@ -61,8 +61,9 @@ enum Book {
             return p.parse()
         }
         guard try parse("META-INF/container.xml"), !pack.root.isEmpty, try parse(pack.root) else { throw Converter.Failure(message: "Not a readable EPUB") }
-        var out = "", total = 0
-        for id in pack.order {
+        var out = "", total = 0, seen: Set<String> = []
+        for id in pack.order where seen.insert(id).inserted {
+            guard out.utf8.count < 500 << 20 else { throw Converter.Failure(message: "This book is too big to open here") }
             guard let file = pack.files[id] else { continue }
             let path = resolve(file.path, from: pack.root)
             guard let text = try zip.text(path) else { continue }
@@ -93,10 +94,12 @@ enum Book {
     private static func picturesInside(_ html: String, _ find: (String) -> String?) -> String {
         guard let re = try? NSRegularExpression(pattern: #"(<(?:img|image)\b[^>]*?\b(?:src|xlink:href|href)\s*=\s*)(?:"([^"]*)"|'([^']*)')"#, options: .caseInsensitive) else { return html }
         let ns = html as NSString
-        var out = "", at = 0
+        var out = "", at = 0, room = 400 << 20      // the same picture can be asked for again and again
         for m in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
             let ref = ns.substring(with: m.range(at: 2).location == NSNotFound ? m.range(at: 3) : m.range(at: 2))
-            out += ns.substring(with: NSRange(location: at, length: m.range.location - at)) + ns.substring(with: m.range(at: 1)) + "\"" + (find(ref) ?? "") + "\""
+            let picture = room > 0 ? find(ref) ?? "" : ""
+            room -= picture.utf8.count
+            out += ns.substring(with: NSRange(location: at, length: m.range.location - at)) + ns.substring(with: m.range(at: 1)) + "\"" + picture + "\""
             at = m.range.location + m.range.length
         }
         return out + ns.substring(from: at)

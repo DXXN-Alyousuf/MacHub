@@ -206,7 +206,38 @@ enum Converter {
 
     // MARK: Convert
 
-    static func convert(_ input: URL, to rawTarget: String) throws -> [URL] {
+    /// Where the converters write, while they are at work.
+    @TaskLocal static var place: URL?
+
+    /// What is made only comes to stand beside the original when it is complete. Whatever goes wrong before that, even quitting, leaves nothing half made there.
+    static func convert(_ input: URL, to target: String) throws -> [URL] {
+        if place != nil { return try make(input, target) }
+        let fm = FileManager.default, dir = input.deletingLastPathComponent()
+        guard access(dir.path, W_OK) == 0 else { throw Failure(message: "Mac Hub can't write into the folder “\(dir.lastPathComponent)”") }
+        let work = try DataDocs.tempDir(beside: input)
+        defer { try? fm.removeItem(at: work) }
+        let made = try $place.withValue(work) { try make(input, target) }
+        /// The name was free when it was chosen. In the meantime another file can have taken it.
+        func move(_ file: URL) throws -> URL {
+            guard file.deletingLastPathComponent().standardizedFileURL.path == work.standardizedFileURL.path else { return file }
+            var out = dir.appendingPathComponent(file.lastPathComponent)
+            if fm.fileExists(atPath: out.path) {
+                let isFolder = (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true && file.pathExtension != "rtfd"
+                out = isFolder ? uniqueURL(dir: dir, base: file.lastPathComponent, ext: "") : uniqueURL(dir: dir, base: file.deletingPathExtension().lastPathComponent, ext: file.pathExtension)
+            }
+            try fm.moveItem(at: file, to: out)
+            return out
+        }
+        let outs = try made.map(move)
+        // The colours of an OBJ stand in a file of their own.
+        for file in try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil) where file.pathExtension == "mtl" { _ = try move(file) }
+        return outs
+    }
+
+    /// For work on files of our own, somewhere else.
+    static func apart<T>(_ work: () throws -> T) rethrows -> T { try $original.withValue(nil) { try $place.withValue(nil, operation: work) } }
+
+    private static func make(_ input: URL, _ rawTarget: String) throws -> [URL] {
         let target = normalize(rawTarget), k = kind(of: input), ext = input.pathExtension.lowercased(), name = input.lastPathComponent
         guard targets(for: k, ext: ext).contains(target) || targets(for: input).contains(target) else {
             throw Failure(message: "\(name) can't become \(displayTitle(target))")
@@ -511,12 +542,17 @@ enum Converter {
 
     static func outputURL(for given: URL, ext: String, suffix: String = "") -> URL {
         let input = original ?? given
-        return uniqueURL(dir: input.deletingLastPathComponent(),
-                  base: input.deletingPathExtension().lastPathComponent + " (converted)" + suffix, ext: ext)
+        return free(input.deletingLastPathComponent(), input.deletingPathExtension().lastPathComponent + " (converted)" + suffix, ext)
     }
 
     static func outputFolder(for given: URL, name: String) -> URL {
-        uniqueURL(dir: (original ?? given).deletingLastPathComponent(), base: name + " (converted)", ext: "")
+        free((original ?? given).deletingLastPathComponent(), name + " (converted)", "")
+    }
+
+    /// A name that nothing in `dir` has. While a converter is at work, the file itself goes into its folder.
+    private static func free(_ dir: URL, _ base: String, _ ext: String) -> URL {
+        guard let place else { return uniqueURL(dir: dir, base: base, ext: ext) }
+        return uniqueURL(dir: place, base: base, ext: ext, besides: dir)
     }
 
     /// A name can have 255 bytes. A longer one loses the end of its first part, and keeps what was added, such as " (converted)".
@@ -529,13 +565,13 @@ enum Converter {
         return String(name) + added
     }
 
-    static func uniqueURL(dir: URL, base: String, ext: String) -> URL {
+    static func uniqueURL(dir: URL, base: String, ext: String, besides: URL? = nil) -> URL {
         let fm = FileManager.default
         let base = fitting(base, ext)
         func make(_ b: String) -> URL { ext.isEmpty ? dir.appendingPathComponent(b) : dir.appendingPathComponent(b).appendingPathExtension(ext) }
         var url = make(base)
         var n = 2
-        while fm.fileExists(atPath: url.path) { url = make("\(base) \(n)"); n += 1 }
+        while fm.fileExists(atPath: url.path) || besides.map({ fm.fileExists(atPath: $0.appendingPathComponent(url.lastPathComponent).path) }) == true { url = make("\(base) \(n)"); n += 1 }
         return url
     }
 }

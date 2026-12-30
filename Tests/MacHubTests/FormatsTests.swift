@@ -183,9 +183,38 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         let rows = try Workbook.read(csv).sheets[0].rows
         #expect(rows[1] == ["Doe, Jane", "0044123", "1.5"])
         try everyTarget(csv) { out, target in
-            if ["xlsx", "ods", "tsv"].contains(target) { #expect(try Workbook.read(out).sheets[0].rows == rows, "\(target)") }
+            if ["xlsx", "ods", "tsv"].contains(target) {
+                let back = try Workbook.read(out).sheets[0].rows
+                #expect(back == rows, "\(target)")
+            }
             if target == "xlsx" { try everyTarget(out, skip: ["png"]) }
         }
+    }
+
+    /// Change one row of a CSV: every other row stays as it is, byte for byte.
+    @Test func aCSVKeepsItsWay() {
+        for text in ["a,b\n1,2\n", "a,b\r\n1,2", "\"a\",\"b\"\n\"1\",\"2\"\n", "size,8\" pipe\n1,\"x \"\"y\"\"\"\n", "a;b\r\n1,5;2\r\n\r\nx;\r\n", "\"a\"b,c\n", " \"a\",b\n", "a,\"open\nb,c\n", "", "\n", "a\rb\r", "ü,\u{1F469}\u{200D}\u{1F467}\n"] {
+            let file = CSVFile(text, ext: "csv")
+            #expect(Array(file.text(file.rows).utf8) == Array(text.utf8), "\(text.debugDescription)")
+        }
+        let file = CSVFile("name,\"size\"\r\nPipe,8\"\r\n\"x\",  2\r\nlast,1", ext: "csv")
+        #expect(file.rows == [["name", "size"], ["Pipe", "8\""], ["x", "  2"], ["last", "1"]])
+        var rows = file.rows
+        rows[3][1] = "2"
+        #expect(file.text(rows) == "name,\"size\"\r\nPipe,8\"\r\n\"x\",  2\r\nlast,2")
+        // Where all the words are in quotes, new ones are too: "007" has to stay a word.
+        let quoted = CSVFile("\"id\",\"n\"\n\"001\",\"a\"\n", ext: "csv")
+        #expect(quoted.text(quoted.rows + [["007", "b"]]) == "\"id\",\"n\"\n\"001\",\"a\"\n\"007\",\"b\"\n")
+    }
+
+    /// What people type into a cell, in their own way of writing numbers and dates.
+    @Test func typedNumbersReachExcelAsNumbers() {
+        let german = Locale(identifier: "de_DE"), english = Locale(identifier: "en_US")
+        #expect(Workbook.typed("1,5", date: false, locale: german) == "1.5" && Workbook.typed("1.234,5", date: false, locale: german) == "1234.5")
+        #expect(Workbook.typed("1,234.5", date: false, locale: english) == "1234.5" && Workbook.typed("20%", date: false, locale: english) == "0.2")
+        #expect(Workbook.typed("1,5", date: false, locale: english) == "1,5" && Workbook.typed("007", date: false, locale: english) == "007")
+        #expect(Workbook.typed("31.12.2025", date: true, locale: german) == "2025-12-31" && Workbook.typed("12/31/2025", date: true, locale: english) == "2025-12-31")
+        #expect(Workbook.typed("soon", date: true, locale: english) == "soon")
     }
 
     /// Change two cells of a workbook: everything else in the file stays as it is, byte for byte.
@@ -201,7 +230,7 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         try w.finish().write(to: xlsx)
         let book = try Workbook.read(xlsx)
         #expect(book.sheets[0].rows == [["Head", "2"], ["", ""], ["", "2"]] && book.sheets[0].formulas[.init(row: 2, col: 1)] == "SUM(B1:B2)")
-        try book.saveChanges([0: [.init(row: 0, col: 1): "7", .init(row: 1, col: 0): "a < b", .init(row: 4, col: 2): "007"]], of: xlsx, to: out)
+        try book.saveChanges([0: [.init(row: 0, col: 1): "7", .init(row: 1, col: 0): "a < b", .init(row: 4, col: 2): "007"]], of: Data(contentsOf: xlsx), to: out)
         let new = try #require(try ZipFile(out).text("xl/worksheets/sheet1.xml"))
         #expect(new == sheet.replacingOccurrences(of: "<dimension ref=\"A1:B2\"/>", with: "").replacingOccurrences(of: " spans=\"1:2\"", with: "")
             .replacingOccurrences(of: "<c r=\"B1\"><v>2</v></c>", with: "<c r=\"B1\"><v>7</v></c>")
@@ -218,7 +247,9 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         try ##"{"name":"x: y","time":"12:30","n":1.5,"ok":true,"list":[{"a":1,"b":"two"},{"a":2,"b":"#no"}],"deep":{"e":"","l":[1,[2,3]]}}"##.write(to: json, atomically: true, encoding: .utf8)
         let value = try Structured.load(json) as! NSDictionary
         try everyTarget(json, skip: ["csv", "tsv", "xlsx", "ini"]) { out, target in
-            if ["yaml", "toml", "plist"].contains(target) { #expect(try Structured.load(out) as? NSDictionary == value, "\(target)") }
+            guard ["yaml", "toml", "plist"].contains(target) else { return }
+            let back = try Structured.load(out) as? NSDictionary
+            #expect(back == value, "\(target)")
         }
         let list = dir.appending(path: "l.json")
         try #"[{"a":1,"b":"x"},{"a":2,"c":null}]"#.write(to: list, atomically: true, encoding: .utf8)
@@ -226,7 +257,9 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         let srt = dir.appending(path: "s.srt")
         try "1\r\n00:00:01,500 --> 00:00:04,000\r\n<i>Hi</i>\r\nthere\r\n".write(to: srt, atomically: true, encoding: .utf8)
         try everyTarget(srt) { out, target in
-            if Subtitles.extensions.contains(target) { #expect(try Subtitles(try TextFile.read(out), ext: target).cues.first?.start == 1500, "\(target)") }
+            guard Subtitles.extensions.contains(target) else { return }
+            let back = try Subtitles(try TextFile.read(out), ext: target)
+            #expect(back.cues.first?.start == 1500, "\(target)")
         }
     }
 
@@ -243,6 +276,23 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         }
     }
 
+    /// Nothing is overwritten, and an OBJ finds its colours.
+    @Test func aSecondOneGetsAnotherName() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stl = dir.appending(path: "part.stl")
+        try Sample.stl(stl)
+        let one = try Converter.convert(stl, to: "obj")[0], two = try Converter.convert(stl, to: "obj")[0]
+        #expect(one.lastPathComponent == "part (converted).obj" && two.lastPathComponent == "part (converted) 2.obj" && one.deletingLastPathComponent().path == dir.path)
+        for file in [one, two] {
+            for line in try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isNewline) where line.hasPrefix("mtllib ") {
+                #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces)).path), "\(line)")
+            }
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(names.allSatisfy { $0.hasPrefix("part") }, "\(names)")
+    }
+
     @Test func archives() throws {
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -250,9 +300,8 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         try FileManager.default.createDirectory(at: stuff.appending(path: "in side"), withIntermediateDirectories: true)
         try "hello".write(to: stuff.appending(path: "in side/-ü.txt"), atomically: true, encoding: .utf8)
         try everyTarget(stuff) { out, target in
-            #expect(try Archives.list(out).contains { $0.path.hasSuffix("txt") && $0.size == 5 }, "\(target)")
-            let open = try Converter.convert(out, to: "extract")[0]
-            #expect(try String(contentsOf: open.appending(path: "My Stuff/in side/-ü.txt"), encoding: .utf8) == "hello", "\(target)")
+            let inside = try Archives.list(out), open = try Converter.convert(out, to: "extract")[0], text = try String(contentsOf: open.appending(path: "My Stuff/in side/-ü.txt"), encoding: .utf8)
+            #expect(inside.contains { $0.path.hasSuffix("txt") && $0.size == 5 } && text == "hello", "\(target)")
             _ = try Converter.convert(out, to: target == "zip" ? "7z" : "zip")
         }
         // Two pages, in the order people count.

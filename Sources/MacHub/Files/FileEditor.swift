@@ -91,6 +91,14 @@ enum SafeSave {
         return kept as URL?
     }
 
+    /// A new file, which stands at its place only when it is complete.
+    static func create(_ file: URL, write: (URL) throws -> Void) throws {
+        let dir = try DataDocs.tempDir(beside: file), new = dir.appendingPathComponent(file.lastPathComponent)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write(new)
+        try FileManager.default.moveItem(at: new, to: file)
+    }
+
     /// Changes when another app writes the file.
     static func stamp(_ file: URL) -> [String] {
         let a = try? FileManager.default.attributesOfItem(atPath: file.resolvingSymlinksInPath().path)

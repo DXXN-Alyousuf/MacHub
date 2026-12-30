@@ -36,6 +36,7 @@ struct PhotoMark: Equatable {
             ctx.addPath(area)
             ctx.clip()
             ctx.interpolationQuality = .none
+            ctx.setBlendMode(.copy)      // see-through squares would leave what is under them
             ctx.draw(blocks, in: rect)
             return
         }

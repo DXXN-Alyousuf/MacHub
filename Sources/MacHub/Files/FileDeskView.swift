@@ -28,20 +28,20 @@ struct FileDeskView: View {
             Picker("Mode", selection: Binding(get: { desk.mode }, set: { desk.choose($0) })) {
                 ForEach(FileDesk.Mode.allCases) { Text($0.rawValue).tag($0) }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 260)
+            .pickerStyle(.segmented).labelsHidden().frame(width: 260).disabled(desk.saving)
             Spacer()
             if desk.mode == .edit, let editor = desk.editor {
                 if editor.hasHistory {
-                    Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }.keyboardShortcut("z").disabled(!editor.canUndo)
+                    Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }.keyboardShortcut("z").disabled(!editor.canUndo || desk.busy)
                         .help("Undo").accessibilityLabel("Undo")
-                    Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
+                    Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo || desk.busy)
                         .help("Redo").accessibilityLabel("Redo")
                 }
                 if editor.copyOnly == nil {
-                    Button("Save a Copy") { desk.save(copy: true) }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(desk.status != nil)
-                    Button("Save") { desk.save(copy: false) }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(!desk.changed || desk.status != nil)
+                    Button("Save a Copy") { desk.save(copy: true) }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(desk.busy)
+                    Button("Save") { desk.save(copy: false) }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(!desk.changed || desk.busy)
                 } else {
-                    Button("Save a Copy") { desk.save(copy: true) }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(!desk.changed || desk.status != nil)
+                    Button("Save a Copy") { desk.save(copy: true) }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(!desk.changed || desk.busy)
                 }
             }
         }
@@ -61,7 +61,7 @@ struct FileDeskView: View {
                 case .edit: if let editor = desk.editor { EditorView(desk: desk, editor: editor) }
                 case .convert: ConvertView(desk: desk)
                 }
-                if let status = desk.status { Working(text: status, part: desk.part) }
+                if let status = desk.status ?? (desk.saving ? "Saving…" : nil) { Working(text: status, part: desk.part) }
             }
         }
     }
@@ -213,7 +213,7 @@ private struct Unsaved: View {
         HStack {
             Label("Your changes aren't saved yet. This is the file without them.", systemImage: "pencil.circle").font(.callout)
             Spacer()
-            Button("Save") { desk.save(copy: desk.editor?.copyOnly != nil) }.keyboardShortcut("s").disabled(desk.status != nil)
+            Button("Save") { desk.save(copy: desk.editor?.copyOnly != nil) }.keyboardShortcut("s").disabled(desk.busy)
         }
     }
 }
@@ -279,7 +279,7 @@ private struct EditorView: View {
             .scrollIndicators(.never)
             .frame(width: 280)
         }
-        .disabled(desk.status != nil)
+        .disabled(desk.busy)
         .id(ObjectIdentifier(editor))
     }
 }

@@ -61,35 +61,58 @@ enum DataDocs {
 
     // MARK: CSV
 
-    static func parseCSV(_ text: String, delimiter: Character) -> Table {
-        var rows: Table = [], row: [String] = [], field = ""
-        var quoted = false
-        var chars = Array(text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
-        if chars.first == "\u{FEFF}" { chars.removeFirst() }
-        var i = 0
-        while i < chars.count {
-            let c = chars[i]
-            if quoted {
-                if c == "\"" {
-                    if i + 1 < chars.count, chars[i + 1] == "\"" { field.append("\""); i += 1 } else { quoted = false }
-                } else { field.append(c) }
-            } else if c == "\"" { quoted = true }
-            else if c == delimiter { row.append(field); field = "" }
-            else if c == "\n" { row.append(field); rows.append(row); row = []; field = "" }
-            else { field.append(c) }
-            i += 1
+    /// A field may hold anything between quotes. A quote further on, as in 5" nail, is a letter like any other, and so is one that is never closed.
+    /// `each` hears about every row: its bytes in the file with the line break, and which fields stood in quotes.
+    static func parseCSV(_ text: String, delimiter: Character, each: ((ArraySlice<UInt8>, [Bool]) -> Void)? = nil) -> Table {
+        let b = Array(text.utf8), cut = delimiter.utf8.first!
+        var rows: Table = [], row: [String] = [], quotes: [Bool] = []
+        var i = b.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0, start = i
+
+        /// The field that opens here, and the place after its last quote.
+        func quoted() -> (String, Int)? {
+            var j = i + 1, field: [UInt8] = []
+            while j < b.count {
+                if b[j] == 34 {
+                    guard j + 1 < b.count, b[j + 1] == 34 else { return (String(decoding: field, as: UTF8.self), j + 1) }
+                    j += 1
+                }
+                if b[j] == 13 { if j + 1 == b.count || b[j + 1] != 10 { field.append(10) } } else { field.append(b[j]) }
+                j += 1
+            }
+            return nil
         }
-        if !field.isEmpty || !row.isEmpty { row.append(field); rows.append(row) }
+        func endRow() { rows.append(row); each?(b[start..<i], quotes); row = []; quotes = []; start = i }
+
+        while i < b.count {
+            var field = ""
+            let inQuotes = b[i] == 34 ? quoted() : nil
+            if let q = inQuotes { (field, i) = q }
+            let from = i
+            while i < b.count, b[i] != cut, b[i] != 10, b[i] != 13 { i += 1 }
+            if i > from { field += String(decoding: b[from..<i], as: UTF8.self) }
+            row.append(field)
+            quotes.append(inQuotes != nil)
+            if i == b.count { endRow(); break }
+            if b[i] == cut {
+                i += 1
+                if i == b.count { row.append(""); quotes.append(false); endRow() }
+                continue
+            }
+            i += b[i] == 13 && i + 1 < b.count && b[i + 1] == 10 ? 2 : 1
+            endRow()
+        }
         return rows
     }
 
-    static func csv(_ t: Table, delimiter: String) -> String {
-        t.map { row in
-            row.map { f in
-                f.contains(delimiter) || f.contains("\"") || f.contains("\n") ? "\"" + f.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : f
-            }.joined(separator: delimiter)
-        }.joined(separator: "\n") + "\n"
+    /// `quoted`: columns that get quotes even where they need none.
+    static func csv(row: [String], delimiter: String, quoted: [Bool] = []) -> String {
+        let cut = delimiter.utf8.first!
+        return row.enumerated().map { i, f in
+            (quoted.indices.contains(i) && quoted[i]) || f.utf8.contains { $0 == cut || $0 == 34 || $0 == 10 || $0 == 13 } ? "\"" + f.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : f
+        }.joined(separator: delimiter)
     }
+
+    static func csv(_ t: Table, delimiter: String) -> String { t.map { csv(row: $0, delimiter: delimiter) + "\n" }.joined() }
 
     // MARK: XLSX write
 
@@ -277,7 +300,7 @@ enum DataDocs {
         func read(_ name: String) throws -> SlideParser {
             let sp = SlideParser(), p = XMLParser(data: try zip.data(name) ?? Data())
             p.delegate = sp
-            p.parse()
+            _ = p.parse()
             return sp
         }
         if zip.has("content.xml") { return try read("content.xml").pages }      // OpenDocument keeps all slides in one file
@@ -343,10 +366,24 @@ enum Structured {
     static let extensions: Set<String> = ["json", "plist", "yaml", "yml", "toml", "ini", "cfg", "xml", "jsonl", "ndjson", "geojson", "ics", "vcf", "webmanifest", "ipynb"]
 
     static func load(_ input: URL) throws -> Any {
+        let value = try read(input)
+        guard !isDeeper(value, than: 128) else { throw Converter.Failure(message: "\(input.lastPathComponent) is nested too deeply") }
+        return jsonSafe(value)
+    }
+
+    /// Everything here works its way in level by level, and a file can be made to have more of them than there is room for.
+    private static func isDeeper(_ v: Any, than levels: Int) -> Bool {
+        if levels < 0 { return true }
+        if let d = v as? [String: Any] { return d.values.contains { isDeeper($0, than: levels - 1) } }
+        if let a = v as? [Any] { return a.contains { isDeeper($0, than: levels - 1) } }
+        return false
+    }
+
+    private static func read(_ input: URL) throws -> Any {
         let data = try Data(contentsOf: input), ext = input.pathExtension.lowercased()
         func text() -> String { TextFile.decode(data).text }
         switch ext {
-        case "plist": return jsonSafe(try PropertyListSerialization.propertyList(from: data, options: [], format: nil))
+        case "plist": return try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
         case "yaml", "yml": return try YAML.parse(text())
         case "toml": return try TOML.parse(text())
         case "ini", "cfg": return try DataFormats.ini(text())
@@ -359,16 +396,16 @@ enum Structured {
         }
     }
 
-    /// Plists can hold dates and binary data, which JSON can't: turn them into strings.
-    static func jsonSafe(_ v: Any) -> Any { jsonSafe(v, 0) }
-    private static func jsonSafe(_ v: Any, _ depth: Int) -> Any {
-        if depth > 200 { return NSNull() }      // a file made to nest without end
+    /// Plists can hold dates, binary data and references, and numbers can be endless. JSON has none of these: they become strings.
+    static func jsonSafe(_ v: Any) -> Any {
         switch v {
-        case let d as [String: Any]: return d.mapValues { jsonSafe($0, depth + 1) }
-        case let a as [Any]: return a.map { jsonSafe($0, depth + 1) }
+        case let d as [String: Any]: return d.mapValues(jsonSafe)
+        case let a as [Any]: return a.map(jsonSafe)
         case let d as Date: return ISO8601DateFormatter().string(from: d)
         case let d as Data: return d.base64EncodedString()
-        default: return v
+        case let n as NSNumber: return n.doubleValue.isFinite ? v : "\(n)"
+        case is String, is NSNull: return v
+        default: return "\(v)"
         }
     }
 

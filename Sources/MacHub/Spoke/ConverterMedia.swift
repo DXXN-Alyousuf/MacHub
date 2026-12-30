@@ -58,7 +58,7 @@ enum MediaDocs {
             let dir = try DataDocs.tempDir(), model = dir.appendingPathComponent("model." + ext)
             defer { try? FileManager.default.removeItem(at: dir) }
             try FileManager.default.createSymbolicLink(at: model, withDestinationURL: input)
-            let stl = try Converter.$original.withValue(nil) { try convert3D(model, "stl") }
+            let stl = try Converter.apart { try convert3D(model, "stl") }
             return try Converter.$original.withValue(Converter.original ?? input) { try convert3D(stl, target) }
         }
         let out = Converter.outputURL(for: input, ext: target)

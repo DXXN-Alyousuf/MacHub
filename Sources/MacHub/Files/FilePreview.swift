@@ -105,7 +105,8 @@ enum FilePreview {
             if i.video != nil, !i.cover { add("Picture", "\(Int(i.size.width)) × \(Int(i.size.height)), \(i.video!.uppercased())") }
             add("Sound", i.audio?.uppercased())
         case .spreadsheet:
-            if let book = try? Workbook.read(url) {
+            // Counting the rows means reading all of them.
+            if v?.fileSize ?? 0 < 30_000_000, let book = try? Workbook.read(url) {
                 if book.sheets.count > 1 { add("Sheets", "\(book.sheets.count)") }
                 add("Rows", book.sheets.map(\.rows.count).reduce(0, +).formatted())
             }

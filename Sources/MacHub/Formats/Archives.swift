@@ -106,7 +106,7 @@ enum Archives {
         let copy = try DataDocs.tempDir().appendingPathComponent(input.lastPathComponent)
         defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
         try FileManager.default.createSymbolicLink(at: copy, withDestinationURL: input)
-        let unpacked = try Converter.$original.withValue(nil) { try extract(copy) }
+        let unpacked = try Converter.apart { try extract(copy) }
         let items = try FileManager.default.contentsOfDirectory(at: unpacked, includingPropertiesForKeys: nil)
         guard !items.isEmpty else { throw Converter.Failure(message: "\(input.lastPathComponent) is empty") }
         try pack(items, as: target, to: out)
@@ -129,7 +129,7 @@ enum Archives {
         defer { try? FileManager.default.removeItem(at: work) }
         let copy = work.appendingPathComponent("comic." + input.pathExtension)
         try FileManager.default.createSymbolicLink(at: copy, withDestinationURL: input)
-        let folder = try Converter.$original.withValue(nil) { try extract(copy) }, pages = pages(in: folder), out = Converter.outputURL(for: input, ext: target)
+        let folder = try Converter.apart { try extract(copy) }, pages = pages(in: folder), out = Converter.outputURL(for: input, ext: target)
         guard !pages.isEmpty else { throw Converter.Failure(message: "\(input.lastPathComponent) has no pictures in it") }
         if target == "cbz" {
             let flat = work.appendingPathComponent("pages")

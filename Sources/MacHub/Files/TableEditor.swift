@@ -9,7 +9,9 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
     struct Loaded {
         var book: Workbook
         /// For CSV and TSV.
-        var style = TextStyle(), delimiter = ",", endsWithNewline = true
+        var csv: CSVFile?, style = TextStyle()
+        /// The Excel file as it was opened. Changes always go into that, so they can't end up in other rows when another app writes the file meanwhile.
+        var original = Data()
     }
 
     /// One change of one sheet, with the way back.
@@ -32,25 +34,22 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
     /// Rows or columns can be put in and taken out only when the whole file is written anew. In Excel files, formulas would point to the wrong cells.
     let canRestructure: Bool
 
-    @ObservationIgnored private let source: URL
     @ObservationIgnored private var loaded: Loaded
     /// The rows of every sheet, as they are now.
     @ObservationIgnored private var tables: [DataDocs.Table]
-    @ObservationIgnored private var given: [DataDocs.Table] = []
     @ObservationIgnored private let scroll = NSScrollView()
     @ObservationIgnored private let table = NSTableView()
 
     nonisolated static func load(_ url: URL) throws -> Loaded {
-        var loaded = Loaded(book: try Workbook.read(url))
-        let ext = url.pathExtension.lowercased()
+        let ext = url.pathExtension.lowercased(), size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size <= 100_000_000 else { throw Converter.Failure(message: "\(url.lastPathComponent) is too big to edit here") }
         if ["csv", "tsv", "tab"].contains(ext) {
-            let (text, style) = TextStyle.read(try Data(contentsOf: url))
-            loaded.style = style
-            loaded.style.newline = style.newline ?? "\n"
-            loaded.delimiter = String(Workbook.delimiter(ext, text))
-            loaded.endsWithNewline = text.isEmpty || text.hasSuffix("\n")
+            let (text, encoding, mark) = TextFile.decode(try Data(contentsOf: url)), csv = CSVFile(text, ext: ext)
+            return Loaded(book: Workbook(sheets: [Workbook.Sheet(name: "", rows: csv.rows)]), csv: csv, style: TextStyle(encoding: encoding, mark: mark, newline: nil))
         }
-        return loaded
+        // Read first: what is shown is then never newer than what is changed.
+        let original = Workbook.excel.contains(ext) ? try Data(contentsOf: url) : Data()
+        return Loaded(book: Workbook.excel.contains(ext) ? try Workbook.readExcel(original) : try Workbook.read(url), original: original)
     }
 
     /// A cell that is being typed in counts as a change, too.
@@ -62,7 +61,6 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
 
     init(_ loaded: Loaded, source: URL) {
         self.loaded = loaded
-        self.source = source
         tables = loaded.book.sheets.map(\.rows)
         let own = source.pathExtension.lowercased(), text = ["csv", "tsv", "tab"].contains(own)
         ext = text || Workbook.excel.contains(own) ? own : "xlsx"
@@ -163,7 +161,20 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
     func controlTextDidEndEditing(_ notification: Notification) {
         typing = false
         guard let field = notification.object as? NSTextField, let c = cell(of: field), field.stringValue != value(c) else { return }
-        set(c, to: field.stringValue)
+        enter(field.stringValue, in: c)
+    }
+
+    /// What a person typed. In Excel files, a number has to be one for Excel, too.
+    func enter(_ text: String, in c: Cell, locale: Locale = .current) {
+        let s = loaded.book.sheets[sheet]
+        guard isExcel, !s.words.contains(c) else { return set(c, to: text) }
+        let old = value(c), date = s.dates.contains(c), new = Workbook.typed(text, date: date, locale: locale)
+        if (date || DataDocs.isNumber(old)), !new.isEmpty, !DataDocs.isNumber(new), Workbook.serial(new, date1904: false) == nil {
+            Toast.show("“\(new.prefix(30))” isn't a \(date ? "date" : "number"), so sums leave it out", ok: false)
+        }
+        set(c, to: new)
+        // The field still shows what was typed.
+        if new != text { table.reloadData(forRowIndexes: [c.row], columnIndexes: IndexSet(0..<table.numberOfColumns)) }
     }
 
     private func cell(of field: NSTextField) -> Cell? {
@@ -284,33 +295,24 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
 
     func output() throws -> (URL) throws -> Void {
         finishTyping()
-        given = tables
-        let tables = tables, loaded = loaded, source = source
+        let tables = tables, loaded = loaded
         if isExcel {
             return { out in
                 var changes: [Int: [Cell: String]] = [:]
                 for (i, s) in loaded.book.sheets.enumerated() { changes[i] = Self.changes(from: s.rows, to: tables[i]) }
-                try loaded.book.saveChanges(changes, of: source, to: out)
+                try loaded.book.saveChanges(changes, of: loaded.original, to: out)
             }
         }
         if ext == "xlsx" {
             let sheets = zip(loaded.book.sheets, tables).map { (name: $0.name, rows: $1) }
             return { try DataDocs.writeXLSX(sheets).write(to: $0) }
         }
-        let (data, same) = loaded.style.data({
-            let text = DataDocs.csv(tables[0], delimiter: loaded.delimiter)
-            return loaded.endsWithNewline ? text : String(text.dropLast())
-        }())
+        let (data, same) = loaded.style.data(loaded.csv?.text(tables[0]) ?? "")
         if !same {
-            self.loaded.style = TextStyle(encoding: .utf8, newline: loaded.style.newline)
+            self.loaded.style = TextStyle(newline: nil)
             Toast.show("Saved as UTF-8: the old encoding doesn't have all of these letters")
         }
         return { try data.write(to: $0) }
-    }
-
-    func saved(over: Bool) {
-        guard over else { return }
-        for i in loaded.book.sheets.indices where given.indices.contains(i) { loaded.book.sheets[i].rows = given[i] }
     }
 
     // MARK: Views

@@ -3,22 +3,23 @@ import Foundation
 import Testing
 @testable import MacHub
 
-/// Plays a row of key changes and gives what came out.
-private func play(_ steps: [(NSEvent.ModifierFlags, Double, UInt32)]) -> [NSEvent.ModifierFlags] {
+/// Plays a row of key changes and gives what came out. The last number is when another key or button was last used.
+private func play(_ steps: [(NSEvent.ModifierFlags, Double, Double)]) -> [NSEvent.ModifierFlags] {
     var tap = KeyTap()
-    return steps.compactMap { tap.changed(to: $0.0, at: $0.1, others: $0.2) }
+    return steps.compactMap { tap.changed(to: $0.0, at: $0.1, other: $0.2) }
 }
 
 @Test func keysAloneOpenOnlyWhenTapped() {
     let both: NSEvent.ModifierFlags = [.command, .shift]
-    #expect(play([(.command, 1, 5), (both, 1.1, 5), (.shift, 1.2, 5), ([], 1.3, 5)]) == [both])
-    #expect(play([(both, 1, 5), ([], 1.2, 5), (both, 2, 5), ([], 2.1, 5)]) == [both, both], "twice")
-    #expect(play([(.command, 1, 5), ([], 1.1, 5)]) == [.command])
-    #expect(play([(both, 1, 5), ([], 1.2, 6)]).isEmpty, "⌘⇧4 is a screenshot")
-    #expect(play([(both, 1, 5), ([], 2, 5)]).isEmpty, "held for too long")
-    #expect(play([(.command, 1, 5), (both, 1.1, 5), (.command, 1.2, 5), (both, 1.3, 5), ([], 1.4, 5)]).isEmpty, "⇧ tapped twice while ⌘ is down")
-    #expect(play([([.command, .shift, .capsLock], 1, 5), (.capsLock, 1.2, 5)]) == [both], "caps lock is on")
-    #expect(play([([], 1, 5), ([], 2, 5)]).isEmpty)
+    #expect(play([(.command, 1, 0), (both, 1.1, 0), (.shift, 1.2, 0), ([], 1.3, 0)]) == [both])
+    #expect(play([(both, 1, 0.9), ([], 1.2, 0.9), (both, 2, 0.9), ([], 2.1, 0.9)]) == [both, both], "twice, right after typing")
+    #expect(play([(.command, 1, 0), ([], 1.1, 0)]) == [.command])
+    #expect(play([(both, 1, 0), ([], 1.2, 1.1)]).isEmpty, "⌘⇧4 is a screenshot")
+    #expect(play([(both, 1, 1.1), ([], 1.2, 1.1)]).isEmpty, "⌘⇧4, and Mac Hub was too busy to hear of it in time")
+    #expect(play([(both, 1, 0), ([], 2, 0)]).isEmpty, "held for too long")
+    #expect(play([(.command, 1, 0), (both, 1.1, 0), (.command, 1.2, 0), (both, 1.3, 0), ([], 1.4, 0)]).isEmpty, "⇧ tapped twice while ⌘ is down")
+    #expect(play([([.command, .shift, .capsLock], 1, 0), (.capsLock, 1.2, 0)]) == [both], "caps lock is on")
+    #expect(play([([], 1, 0), ([], 2, 0)]).isEmpty)
 }
 
 @Test func aWheelTakesAnyNumberOfKeys() throws {
