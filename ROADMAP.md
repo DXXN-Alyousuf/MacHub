@@ -9,6 +9,10 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
 
+## 2.1.3
+
+- [x] **Update to Beta.** A button in Settings → General → Updates finds the newest test version and installs it. When it has to be installed by hand, it opens its page
+
 ## 2.1.2
 
 - [x] The menu-bar icon turns blue when a new version is out

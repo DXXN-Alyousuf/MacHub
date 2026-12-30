@@ -54,6 +54,8 @@ Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the f
 
 Mac Hub looks for a new version once a day and turns its menu-bar icon blue when there is one. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click, and Mac Hub asks you to finish a running dictation, conversion or timer first. Coming from 2.0 or older, install the new version by hand once, as above.
 
+**Update to Beta** in Settings → General → Updates gets the newest test version (from 2.1.3). After it you get every new beta, and the finished version when it is out.
+
 ### Permissions
 
 macOS asks for a permission when a feature first needs it. The welcome guide and Settings → Permissions show which ones are allowed and which are missing.
