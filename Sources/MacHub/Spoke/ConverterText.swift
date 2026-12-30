@@ -5,34 +5,56 @@ import Foundation
 /// Text documents: Word, RTF, HTML, Markdown, PDF text. Uses the AppKit text engine, so HTML import and export
 /// run on the main thread.
 enum TextDocs {
-    static let loadable: Set<String> = ["rtf", "rtfd", "doc", "docx", "odt", "html", "htm", "webarchive", "txt", "text"]
-
     // MARK: Load
 
     static func load(_ url: URL) throws -> NSAttributedString {
-        let ext = url.pathExtension.lowercased()
-        if ext == "md" || ext == "markdown" {
-            let text = try String(contentsOf: url, encoding: .utf8)
-            return try attributed(fromHTML: Markdown.html(text, title: url.deletingPathExtension().lastPathComponent))
+        let ext = url.pathExtension.lowercased(), title = url.deletingPathExtension().lastPathComponent
+        typealias Kind = NSAttributedString.DocumentType
+        var type: Kind?
+        switch Converter.kind(of: url) {
+        case .markdown: return try attributed(fromHTML: Markdown.html(try TextFile.read(url), title: title), near: url)
+        case .book: return try attributed(fromHTML: try Book.html(url))
+        case .plainText: return NSAttributedString(string: try TextFile.read(url), attributes: [.font: NSFont.systemFont(ofSize: 12)])
+        default: break
         }
-        return try NSAttributedString(url: url, options: [:], documentAttributes: nil)
+        switch ext {
+        case "html", "htm", "xhtml": return try attributed(fromHTML: try TextFile.read(url), near: url)
+        case "docx", "docm", "dotx", "dotm": type = .officeOpenXML
+        case "odt", "ott": type = .openDocument
+        case "doc", "dot": type = .docFormat
+        default: break
+        }
+        return try NSAttributedString(url: url, options: type.map { [.documentType: $0] } ?? [:], documentAttributes: nil)
     }
 
-    static func attributed(fromHTML html: String) throws -> NSAttributedString {
-        guard let data = html.data(using: .utf8) else { throw Converter.Failure(message: "Couldn't read the text") }
-        return try NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.html,
-                                                           .characterEncoding: String.Encoding.utf8.rawValue],
-                                      documentAttributes: nil)
+    /// `near` is the folder that the page's own pictures are in.
+    static func attributed(fromHTML html: String, near: URL? = nil) throws -> NSAttributedString {
+        guard let data = offline(html).data(using: .utf8) else { throw Converter.Failure(message: "Couldn't read the text") }
+        var options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue]
+        if let near { options[.baseURL] = near.deletingLastPathComponent() }
+        return try NSAttributedString(data: data, options: options, documentAttributes: nil)
+    }
+
+    /// The page without anything that would be fetched from the web: that would tell someone that the file was opened, and could hang.
+    static func offline(_ html: String) -> String {
+        var s = html
+        for (pattern, new) in [(#"<(script|iframe|object|applet|noscript)\b[\s\S]*?</\1\s*>"#, ""), (#"<(script|iframe|object|applet|embed|link|base|meta\s+http-equiv)\b[^>]*>"#, ""),
+                               (#"@import[^;<]*;?"#, ""), (#"url\(\s*["']?\s*(https?:|//|ftp:)[^)]*\)"#, "none"),
+                               (#"\b(src|srcset|poster|background|data|xlink:href)\s*=\s*("\s*(https?:|//|ftp:)[^"]*"|'\s*(https?:|//|ftp:)[^']*'|(https?:|//|ftp:)[^\s>]*)"#, "")] {
+            s = s.replacingOccurrences(of: pattern, with: new, options: [.regularExpression, .caseInsensitive])
+        }
+        return s
     }
 
     // MARK: Write
 
-    static func write(_ attr: NSAttributedString, as target: String, to out: URL) throws {
+    static func write(_ attr: NSAttributedString, as target: String, to out: URL, title: String = "") throws {
         let range = NSRange(location: 0, length: attr.length)
         switch target {
         case "txt": try attr.string.write(to: out, atomically: true, encoding: .utf8)
         case "md": try markdown(attr).write(to: out, atomically: true, encoding: .utf8)
         case "pdf": try pdf(attr, to: out)
+        case "epub": try Book.epub(title: title, body: Markdown.html(markdown(attr), title: title)).write(to: out)
         case "rtfd":
             let wrapper = try attr.fileWrapper(from: range, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
             try wrapper.write(to: out, options: .atomic, originalContentsURL: nil)
@@ -43,30 +65,58 @@ enum TextDocs {
             case "html": type = .html
             case "docx": type = .officeOpenXML
             case "odt": type = .openDocument
+            case "doc": type = .docFormat
+            case "webarchive": type = .webArchive
             default: throw Converter.Failure(message: "Unsupported text format “\(target)”")
             }
             try attr.data(from: range, documentAttributes: [.documentType: type]).write(to: out)
         }
     }
 
-    /// Paginated PDF with Core Text (US Letter, 54 pt margins).
-    static func pdf(_ attr: NSAttributedString, to out: URL) throws {
+    /// A PDF with pages (US Letter, 54 pt margins), with the pictures and tables of the text. Main thread only.
+    static func pdf(_ attr: NSAttributedString, to out: URL, wide: Bool = false) throws {
         guard attr.length > 0 else { throw Converter.Failure(message: "The document is empty") }
-        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        var box = wide ? CGRect(x: 0, y: 0, width: 792, height: 612) : CGRect(x: 0, y: 0, width: 612, height: 792)
+        let area = NSSize(width: box.width - 108, height: box.height - 108)
         guard let ctx = CGContext(out as CFURL, mediaBox: &box, nil) else { throw Converter.Failure(message: "Couldn't create the PDF") }
-        let setter = CTFramesetterCreateWithAttributedString(attr as CFAttributedString)
-        let area = box.insetBy(dx: 54, dy: 54)
-        var index = 0
-        while index < attr.length {
-            ctx.beginPDFPage(nil)
-            let frame = CTFramesetterCreateFrame(setter, CFRange(location: index, length: 0), CGPath(rect: area, transform: nil), nil)
-            CTFrameDraw(frame, ctx)
-            let shown = CTFrameGetVisibleStringRange(frame).length
-            ctx.endPDFPage()
-            if shown == 0 { break }
-            index += shown
+        let storage = NSTextStorage(attributedString: fitted(attr, to: area)), layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        // Black on white, also when the Mac is dark.
+        (NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()).performAsCurrentDrawingAppearance {
+            for _ in 0..<20_000 {
+                let page = NSTextContainer(size: area)
+                page.lineFragmentPadding = 0
+                layout.addTextContainer(page)
+                let shown = layout.glyphRange(for: page)
+                guard shown.length > 0 else { break }
+                ctx.beginPDFPage(nil)
+                ctx.translateBy(x: 0, y: box.height)
+                ctx.scaleBy(x: 1, y: -1)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+                layout.drawBackground(forGlyphRange: shown, at: NSPoint(x: 54, y: 54))
+                layout.drawGlyphs(forGlyphRange: shown, at: NSPoint(x: 54, y: 54))
+                NSGraphicsContext.restoreGraphicsState()
+                ctx.endPDFPage()
+                if NSMaxRange(shown) >= layout.numberOfGlyphs { break }
+            }
         }
         ctx.closePDF()
+    }
+
+    /// Pictures wider or higher than the page would be cut off, or stop the text.
+    private static func fitted(_ attr: NSAttributedString, to area: NSSize) -> NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: attr)
+        attr.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attr.length)) { v, range, _ in
+            guard let a = v as? NSTextAttachment, let image = a.image ?? a.fileWrapper?.regularFileContents.flatMap(NSImage.init(data:)) else { return }
+            let size = a.bounds.size.width > 1 ? a.bounds.size : image.size
+            guard size.width > 0, size.height > 0 else { return }
+            let k = min(1, area.width / size.width, area.height * 0.95 / size.height), new = NSTextAttachment()
+            new.image = image
+            new.bounds = CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k)
+            text.addAttribute(.attachment, value: new, range: range)
+        }
+        return text
     }
 
     // MARK: Attributed string → Markdown

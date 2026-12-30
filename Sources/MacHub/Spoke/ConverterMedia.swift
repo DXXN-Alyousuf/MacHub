@@ -36,6 +36,31 @@ enum MediaDocs {
     static func convert3D(_ input: URL, _ target: String) throws -> URL {
         if target == "png" { return try previewPNG(input) }
         let ext = input.pathExtension.lowercased()
+        // macOS knows neither 3MF nor glTF, but STL.
+        if ["3mf", "glb", "gltf"].contains(ext) {
+            let mesh = try Mesh.read(input)
+            if ["stl", "3mf", "glb", "obj"].contains(target) {
+                let out = Converter.outputURL(for: input, ext: target)
+                try mesh.data(as: target).write(to: out)
+                return out
+            }
+            let dir = try DataDocs.tempDir(), stl = dir.appendingPathComponent("model.stl")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            try mesh.data(as: "stl").write(to: stl)
+            return try Converter.$original.withValue(Converter.original ?? input) { try convert3D(stl, target) }
+        }
+        if target == "3mf" || target == "glb" {
+            if ext == "stl" {
+                let out = Converter.outputURL(for: input, ext: target)
+                try Mesh.read(input).data(as: target).write(to: out)
+                return out
+            }
+            let dir = try DataDocs.tempDir(), model = dir.appendingPathComponent("model." + ext)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            try FileManager.default.createSymbolicLink(at: model, withDestinationURL: input)
+            let stl = try Converter.$original.withValue(nil) { try convert3D(model, "stl") }
+            return try Converter.$original.withValue(Converter.original ?? input) { try convert3D(stl, target) }
+        }
         let out = Converter.outputURL(for: input, ext: target)
         do {
             if ["usdz", "dae", "scn"].contains(target) {
@@ -111,12 +136,17 @@ enum MediaDocs {
         session.outputFileType = session.supportedFileTypes.contains(type) ? type : (session.supportedFileTypes.first ?? type)
         let sem = DispatchSemaphore(value: 0)
         session.exportAsynchronously { sem.signal() }
-        while sem.wait(timeout: .now() + 0.25) == .timedOut { Converter.progress?(Double(session.progress)) }
+        while sem.wait(timeout: .now() + 0.25) == .timedOut {
+            Converter.progress?(Double(session.progress))
+            if Task.isCancelled { session.cancelExport() }
+        }
         guard session.status == .completed else {
             try? FileManager.default.removeItem(at: out)
             throw Converter.Failure(message: session.error?.localizedDescription ?? "Export failed")
         }
     }
+
+    static let videoTargets: Set<String> = ["mp4", "mov", "m4v", "hevc", "720p", "1080p", "480p", "m4a", "gif", "png", "jpeg", "wav", "aiff", "caf", "flac", "alac", "aac", "m4r"]
 
     static func convertVideo(_ input: URL, _ target: String) throws -> URL {
         switch target {

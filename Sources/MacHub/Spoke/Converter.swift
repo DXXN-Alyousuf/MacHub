@@ -11,6 +11,9 @@ enum Converter {
     /// How far the current file is, 0…1. Set by whoever wants to show it; long conversions report to it.
     @TaskLocal static var progress: (@Sendable (Double) -> Void)?
 
+    /// Some files take two steps, with a file of our own in between. The result is still named after the file that was given.
+    @TaskLocal static var original: URL?
+
     struct Failure: LocalizedError {
         var message: String
         var errorDescription: String? { message }
@@ -18,7 +21,7 @@ enum Converter {
 
     enum Kind: String {
         case image, svg, pdf, richText, plainText, markdown, spreadsheet, presentation, data, model3D, subtitle, archive, iwork
-        case audio, video, other
+        case audio, video, book, comic, font, folder, other
     }
 
     static func imageType(for target: String) -> UTType? {
@@ -36,17 +39,23 @@ enum Converter {
         case "tga": return UTType("com.truevision.tga-image")
         case "psd": return UTType("com.adobe.photoshop-image")
         case "exr": return UTType("com.ilm.openexr-image")
+        case "jxl": return UTType("public.jpeg-xl")
         default: return UTType(filenameExtension: target)
         }
     }
 
-    /// Every format Spoke can produce, for the settings picker.
+    /// Picture formats that ImageIO can write on this Mac.
+    private static let imageIO = Set((CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? [])
+    static func canWrite(_ target: String) -> Bool { Media.writes.contains(target) || imageType(for: target).map { imageIO.contains($0.identifier) } ?? false }
+
+    /// Every format Mac Hub can produce, for the settings picker.
     static let allTargets = [
-        "png", "jpeg", "heic", "tiff", "gif", "bmp", "avif", "jp2", "ico", "icns", "tga", "psd", "exr", "svg", "pdf",
-        "txt", "md", "rtf", "rtfd", "html", "docx", "odt", "xlsx", "csv", "tsv", "json", "yaml", "plist", "xml",
-        "obj", "stl", "ply", "usdc", "usda", "usdz", "abc", "dae",
-        "m4a", "wav", "flac", "aiff", "caf", "aac", "alac", "m4r",
-        "mp4", "mov", "m4v", "hevc", "720p", "1080p", "480p", "srt", "vtt", "extract",
+        "png", "jpeg", "webp", "heic", "tiff", "gif", "bmp", "avif", "jp2", "jxl", "ico", "icns", "tga", "psd", "exr", "ppm", "qoi", "pcx", "svg", "pdf",
+        "txt", "md", "rtf", "rtfd", "html", "docx", "doc", "odt", "epub", "webarchive", "xlsx", "ods", "csv", "tsv", "json", "jsonl", "yaml", "toml", "ini", "plist", "xml",
+        "obj", "stl", "3mf", "glb", "ply", "usdc", "usda", "usdz", "abc", "dae",
+        "mp3", "m4a", "wav", "flac", "aiff", "ogg", "opus", "wma", "ac3", "caf", "aac", "alac", "m4r",
+        "mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "mpg", "flv", "ts", "3gp", "hevc", "720p", "1080p", "480p",
+        "srt", "vtt", "ass", "sbv", "lrc", "ttf", "otf", "woff", "cbz", "zip", "7z", "tgz", "txz", "extract",
     ]
 
     /// Names for the wheel; everything else is just the uppercase extension.
@@ -56,6 +65,15 @@ enum Converter {
         case "txt": return "Text"
         case "docx": return "Word"
         case "xlsx": return "Excel"
+        case "doc": return "Word 97"
+        case "ods": return "OpenDocument"
+        case "webp": return "WebP"
+        case "webm": return "WebM"
+        case "ogg": return "Ogg"
+        case "opus": return "Opus"
+        case "webarchive": return "Web Archive"
+        case "tgz": return "TAR.GZ"
+        case "txz": return "TAR.XZ"
         case "720p": return "MP4 720p"
         case "1080p": return "MP4 1080p"
         case "480p": return "MP4 480p"
@@ -72,41 +90,65 @@ enum Converter {
         let t = target.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         switch t {
         case "jpg": return "jpeg"
-        case "htm": return "html"
         case "tif": return "tiff"
         case "markdown": return "md"
         case "yml": return "yaml"
-        case "aif": return "aiff"
+        case "aif", "aifc": return "aiff"
+        case "jfif", "jpe": return "jpeg"
+        case "htm", "xhtml": return "html"
+        case "ndjson": return "jsonl"
+        case "cfg": return "ini"
+        case "mpeg", "mpe": return "mpg"
+        case "mts", "m2ts", "m2t": return "ts"
+        case "oga": return "ogg"
+        case "ssa": return "ass"
+        case "tab": return "tsv"
+        case "wave": return "wav"
+        case "heif", "hif": return "heic"
+        case "j2k", "jpf", "jpx": return "jp2"
         case "text": return "txt"
         default: return t
         }
     }
 
-    static let modelExtensions: Set<String> = ["obj", "stl", "ply", "usd", "usda", "usdc", "usdz", "abc", "dae", "scn"]
+    static let modelExtensions: Set<String> = ["obj", "stl", "ply", "usd", "usda", "usdc", "usdz", "abc", "dae", "scn", "3mf", "glb", "gltf"]
+    static let sheetExtensions: Set<String> = Workbook.excel.union(["xls", "xlt", "ods", "ots", "csv", "tsv", "tab"])
+    static let slideExtensions: Set<String> = ["pptx", "ppsx", "potx", "pptm", "ppsm", "potm", "odp", "otp", "ppt", "pps"]
+    static let richExtensions: Set<String> = ["rtf", "rtfd", "doc", "dot", "docx", "docm", "dotx", "dotm", "odt", "ott", "html", "htm", "xhtml", "webarchive"]
+    private static let rawPhotos: Set<String> = ["3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "iiq", "kdc", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f"]
 
     // MARK: What can this file become?
 
     static func kind(of url: URL) -> Kind {
-        if url.hasDirectoryPath { return .other }
         let ext = url.pathExtension.lowercased()
+        if url.hasDirectoryPath { return ext == "rtfd" ? .richText : ["pages", "numbers", "key"].contains(ext) ? .iwork : .folder }
         guard !ext.isEmpty else { return .other }
         switch ext {
-        case "md", "markdown": return .markdown
-        case "xlsx", "csv", "tsv": return .spreadsheet
-        case "pptx": return .presentation
-        case "json", "plist": return .data
-        case "srt", "vtt": return .subtitle
-        case "zip", "tar", "tgz", "gz": return .archive
+        case "md", "markdown", "mdown", "mkd": return .markdown
         case "pages", "numbers", "key": return .iwork
-        case "rtf", "rtfd", "doc", "docx", "odt", "html", "htm", "webarchive": return .richText
+        case "svg", "svgz": return .svg
+        case "pdf", "ai": return .pdf      // Illustrator writes a PDF into its files
+        case "txt", "text", "log": return .plainText
+        case "mid", "midi", "m3u", "m3u8", "pls": return .other      // notes and lists, not sound
+        case "ts", "mts": return Media.isTransportStream(url) ? .video : .plainText      // TypeScript
         default: break
         }
+        if sheetExtensions.contains(ext) { return .spreadsheet }
+        if slideExtensions.contains(ext) { return .presentation }
+        if Structured.extensions.contains(ext) { return .data }
+        if Subtitles.extensions.contains(ext) { return .subtitle }
+        if Archives.extensions.contains(ext) { return .archive }
+        if Archives.comics.contains(ext) { return .comic }
+        if Book.extensions.contains(ext) { return .book }
+        if Fonts.extensions.contains(ext) { return .font }
+        if richExtensions.contains(ext) { return .richText }
         if modelExtensions.contains(ext) { return .model3D }
+        if Media.video.contains(ext) { return .video }
+        if Media.audio.contains(ext) { return .audio }
+        if Media.pictures.contains(ext) || rawPhotos.contains(ext) { return .image }
         guard let ut = UTType(filenameExtension: ext) else { return .other }
-        if ut.conforms(to: .svg) { return .svg }
-        if ut.conforms(to: .pdf) { return .pdf }
         if ut.conforms(to: .image) { return .image }
-        if ut.conforms(to: .plainText) { return .plainText }
+        if ut.conforms(to: .text) { return .plainText }
         if ut.conforms(to: .movie) || ut.conforms(to: .video) { return .video }
         if ut.conforms(to: .audio) { return .audio }
         return .other
@@ -115,31 +157,41 @@ enum Converter {
     /// Ordered by usefulness: the wheel shows the first few, "More formats" shows the rest.
     static func targets(for kind: Kind, ext: String = "") -> [String] {
         switch kind {
-        case .image: return ["png", "jpeg", "heic", "pdf", "tiff", "gif", "bmp", "avif", "jp2", "ico", "icns", "tga", "psd", "exr", "svg", "txt"]
-        case .svg: return ["png", "jpeg", "pdf", "heic", "tiff", "gif", "bmp", "avif", "jp2", "ico", "icns", "tga", "psd"]
-        case .pdf: return ["png", "jpeg", "txt", "tiff", "heic", "rtf", "docx", "html", "md", "gif", "bmp"]
-        case .richText: return ["pdf", "docx", "rtf", "txt", "html", "md", "odt", "rtfd", "png"]
-        case .plainText: return ["pdf", "docx", "rtf", "html", "md", "odt", "rtfd"]
-        case .markdown: return ["html", "pdf", "docx", "rtf", "txt", "odt"]
-        case .spreadsheet:
-            if ext == "xlsx" { return ["csv", "tsv", "json", "html", "md", "xml", "yaml", "txt", "png"] }
-            return ["xlsx", ext == "csv" ? "tsv" : "csv", "json", "html", "md", "xml", "yaml"]
-        case .presentation: return ["txt", "md", "html", "json", "png"]
-        case .data: return ext == "plist" ? ["json", "yaml", "xml", "txt"] : ["yaml", "plist", "csv", "tsv", "xml", "txt"]
-        case .model3D: return ["obj", "stl", "ply", "usdc", "usda", "usdz", "abc", "dae", "png"]
-        case .subtitle: return [ext == "srt" ? "vtt" : "srt", "txt"]
-        case .archive: return ["extract"]
+        case .image: return ["png", "jpeg", "heic", "webp", "pdf", "tiff", "gif", "avif", "bmp", "svg", "txt", "ico", "icns", "jp2", "jxl", "tga", "psd", "exr", "ppm", "qoi", "pcx"].filter { ["pdf", "svg", "txt"].contains($0) || canWrite($0) }
+        case .svg: return ["png", "jpeg", "pdf", "webp", "heic", "tiff", "gif", "bmp", "avif", "ico", "icns", "jp2", "tga", "psd"].filter { $0 == "pdf" || canWrite($0) }
+        case .pdf: return ["png", "jpeg", "docx", "txt", "tiff", "heic", "webp", "rtf", "html", "md", "epub", "gif", "bmp"]
+        case .richText: return ["pdf", "docx", "rtf", "txt", "html", "md", "odt", "epub", "doc", "rtfd", "webarchive", "png"]
+        case .plainText: return ["pdf", "docx", "rtf", "html", "md", "odt", "epub", "doc", "rtfd"]
+        case .markdown: return ["html", "pdf", "docx", "rtf", "txt", "epub", "odt", "doc", "rtfd"]
+        case .book: return ["pdf", "docx", "txt", "html", "epub", "md", "rtf", "odt"]
+        case .comic: return ["pdf", "cbz", "extract"]
+        case .spreadsheet: return ["xlsx", "csv", "pdf", "ods", "json", "html", "tsv", "md", "xml", "yaml", "txt"] + (["csv", "tsv", "tab"].contains(ext) ? [] : ["png"])
+        case .presentation: return ["ppt", "pps"].contains(ext) ? ["png"] : ["txt", "md", "html", "json", "png"]
+        case .data: return ["json", "yaml", "csv", "xlsx", "xml", "plist", "toml", "tsv", "jsonl", "ini", "txt"]
+        case .model3D: return ["stl", "obj", "3mf", "glb", "usdz", "ply", "usdc", "usda", "abc", "dae", "png"]
+        case .subtitle: return ["srt", "vtt", "ass", "txt", "sbv", "lrc", "csv"]
+        case .archive: return ["extract"] + Archives.targets
+        case .folder: return Archives.targets
         case .iwork: return ["pdf", "png", "jpeg"]
-        case .audio: return ["m4a", "wav", "flac", "aiff", "caf", "aac", "alac", "m4r"]
-        case .video: return ["mp4", "mov", "m4v", "hevc", "720p", "1080p", "480p", "gif", "png", "m4a", "wav", "flac", "aiff", "caf", "aac"]
+        case .font: return Fonts.targets
+        case .audio: return ["mp3", "m4a", "wav", "flac", "aac", "aiff", "ogg", "opus", "m4r", "caf", "alac", "wma", "ac3"]
+        case .video: return ["mp4", "mov", "mp3", "gif", "webm", "mkv", "hevc", "1080p", "720p", "480p", "m4a", "wav", "png", "m4v", "avi", "webp", "wmv", "mpg", "flv", "ts", "3gp", "jpeg", "flac", "aiff", "aac", "ogg", "opus", "caf"]
         case .other: return []
         }
     }
 
     static func targets(for url: URL) -> [String] {
-        let ext = url.pathExtension.lowercased()
+        let ext = url.pathExtension.lowercased(), kind = kind(of: url)
         let own = normalize(ext)
-        return targets(for: kind(of: url), ext: ext).filter { $0 != own && !(own == "usd" && $0 == "usdc") }
+        var all = targets(for: kind, ext: ext)
+        if kind == .image, ["gif", "webp", "png", "apng"].contains(ext), isAnimated(url) { all = ["mp4", "webm"] + all }
+        return all.filter { $0 != own && !(own == "usd" && $0 == "usdc") }
+    }
+
+    /// More than one picture that follow each other in time.
+    static func isAnimated(_ url: URL) -> Bool {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+        return CGImageSourceGetCount(src) > 1
     }
 
     /// Targets every file in the list can be converted to (empty if none / no files).
@@ -155,40 +207,42 @@ enum Converter {
     // MARK: Convert
 
     static func convert(_ input: URL, to rawTarget: String) throws -> [URL] {
-        let target = normalize(rawTarget)
-        let k = kind(of: input)
-        guard targets(for: k, ext: input.pathExtension.lowercased()).contains(target) else {
-            throw Failure(message: "\(input.lastPathComponent) can't become \(displayTitle(target))")
+        let target = normalize(rawTarget), k = kind(of: input), ext = input.pathExtension.lowercased(), name = input.lastPathComponent
+        guard targets(for: k, ext: ext).contains(target) || targets(for: input).contains(target) else {
+            throw Failure(message: "\(name) can't become \(displayTitle(target))")
         }
         switch k {
         case .image:
-            if target == "pdf" { return [try imageToPDF(input)] }
-            if target == "svg" { return [try imageToSVG(input)] }
-            if target == "txt" { return [try ocr(input)] }
-            return [try imageToImage(input, target)]
+            if target == "mp4" || target == "webm" { return [try Media.convert(input, target)] }
+            return try withReadablePicture(input) { picture in
+                if target == "pdf" { return [try imageToPDF(picture)] }
+                if target == "svg" { return [try imageToSVG(picture)] }
+                if target == "txt" { return [try ocr(picture)] }
+                return [try imageToImage(picture, target)]
+            }
         case .svg:
-            guard let img = NSImage(contentsOf: input) else { throw Failure(message: "Can't read SVG \(input.lastPathComponent)") }
+            guard let img = NSImage(data: try svgData(input)) else { throw Failure(message: "Can't read SVG \(name)") }
             let cg = try rasterize(img, opaque: target == "jpeg")
             if target == "pdf" { return [try cgToPDF(cg, input)] }
-            if target == "ico" || target == "icns" { return [try imageToImage(try writeTemp(cg, input), target, original: input)] }
-            guard let type = imageType(for: target) else { throw Failure(message: "Unknown format “\(target)”") }
-            return [try write(cg, type: type, to: outputURL(for: input, ext: target))]
+            if target == "ico" || target == "icns" {
+                let temp = try writeTemp(cg, input)
+                defer { try? FileManager.default.removeItem(at: temp.deletingLastPathComponent()) }
+                return [try imageToImage(temp, target, original: input)]
+            }
+            return [try save(cg, as: target, to: outputURL(for: input, ext: target))]
         case .pdf:
-            guard let doc = PDFDocument(url: input) else { throw Failure(message: "Can't open PDF \(input.lastPathComponent)") }
-            if target == "txt" {
-                let out = outputURL(for: input, ext: "txt")
-                try (doc.string ?? "").write(to: out, atomically: true, encoding: .utf8)
+            guard let doc = PDFDocument(url: input) else { throw Failure(message: "Can't open \(name) as a PDF") }
+            guard !doc.isLocked else { throw Failure(message: "\(name) is locked with a password") }
+            if ["txt", "rtf", "docx", "html", "md", "epub"].contains(target) {
+                let text = doc.string ?? "", out = outputURL(for: input, ext: target)
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure(message: "\(name) has no text in it, only pictures") }
+                if target == "txt" { try text.write(to: out, atomically: true, encoding: .utf8); return [out] }
+                let attr = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 12)])
+                try onMain { try TextDocs.write(attr, as: target, to: out, title: input.deletingPathExtension().lastPathComponent) }
                 return [out]
             }
-            if ["rtf", "docx", "html", "md"].contains(target) {
-                let out = outputURL(for: input, ext: target)
-                let text = NSAttributedString(string: doc.string ?? "", attributes: [.font: NSFont.systemFont(ofSize: 12)])
-                try onMain { try TextDocs.write(text, as: target, to: out) }
-                return [out]
-            }
-            guard let type = imageType(for: target) else { throw Failure(message: "Unknown format “\(target)”") }
-            return try renderPages(doc, of: input, as: type, ext: target)
-        case .richText, .plainText, .markdown:
+            return try renderPages(doc, of: input, as: target)
+        case .richText, .plainText, .markdown, .book:
             if target == "png" { return [try MediaDocs.previewPNG(input)] }
             return [try textDocument(input, target)]
         case .spreadsheet:
@@ -197,23 +251,21 @@ enum Converter {
         case .presentation:
             if target == "png" { return [try MediaDocs.previewPNG(input)] }
             return [try DataDocs.convertSlides(input, target)]
-        case .data:
-            return [try Structured.convert(input, target)]
-        case .model3D:
-            return [try MediaDocs.convert3D(input, target)]
-        case .subtitle:
-            return [try DataDocs.convertSubtitle(input, target)]
-        case .archive:
-            return [try DataDocs.extract(input)]
-        case .iwork:
-            return [try MediaDocs.convertIWork(input, target)]
-        case .audio:
-            if target == "m4a" { return [try MediaDocs.convertVideo(input, "m4a")] }
-            return [try MediaDocs.convertAudio(input, target)]
-        case .video:
-            return [try MediaDocs.convertVideo(input, target)]
-        case .other:
-            throw Failure(message: "Unsupported file")
+        case .data: return [try Structured.convert(input, target)]
+        case .model3D: return [try MediaDocs.convert3D(input, target)]
+        case .subtitle: return [try DataDocs.convertSubtitle(input, target)]
+        case .archive, .folder: return [try Archives.convert(input, target)]
+        case .comic: return [try Archives.convertComic(input, target)]
+        case .font: return try Fonts.convert(input, target)
+        case .iwork: return [try MediaDocs.convertIWork(input, target)]
+        case .audio, .video:
+            // Apple's own tools first, for what they know: they are quicker. Whatever they can't do, FFmpeg gets.
+            if Media.apple.contains(ext), k == .audio ? target == "m4a" || MediaDocs.audioFormats[target] != nil : MediaDocs.videoTargets.contains(target) {
+                do { return [try k == .audio && target != "m4a" ? MediaDocs.convertAudio(input, target) : MediaDocs.convertVideo(input, target)] }
+                catch { if Task.isCancelled { throw error } }
+            }
+            return [try Media.convert(input, target)]
+        case .other: throw Failure(message: "Mac Hub doesn't know this kind of file")
         }
     }
 
@@ -232,7 +284,49 @@ enum Converter {
 
     // MARK: Images
 
+    /// Gives the file itself, or a PNG of it when only FFmpeg can read it.
+    private static func withReadablePicture<T>(_ input: URL, _ work: (URL) throws -> T) throws -> T {
+        if let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0, CGImageSourceCopyPropertiesAtIndex(src, 0, nil) != nil { return try work(input) }
+        let dir = try DataDocs.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = dir.appendingPathComponent("picture.png")
+        do { _ = try FFmpeg.make(input, out: png, seconds: nil, tries: [["-map", "0:v:0", "-frames:v", "1", "-update", "1"]]) }
+        catch { throw Failure(message: "\(input.lastPathComponent) isn't a readable image") }
+        return try $original.withValue(original ?? input) { try work(png) }
+    }
+
+    /// .svgz is a packed .svg.
+    static func svgData(_ input: URL) throws -> Data {
+        let data = try Data(contentsOf: input)
+        guard data.starts(with: [0x1F, 0x8B]) else { return data }
+        let dir = try DataDocs.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let packed = dir.appendingPathComponent("picture.gz")
+        try data.write(to: packed)
+        try DataDocs.run("/usr/bin/gunzip", [packed.path])
+        return try Data(contentsOf: dir.appendingPathComponent("picture"))
+    }
+
+    /// Writes a picture in any format, with FFmpeg where macOS can't.
+    static func save(_ cg: CGImage, as target: String, to out: URL) throws -> URL {
+        guard Media.writes.contains(target) else {
+            guard let type = imageType(for: target) else { throw Failure(message: "Unknown format “\(target)”") }
+            return try write(cg, type: type, to: out)
+        }
+        if target == "webp", max(cg.width, cg.height) > 16_383 { throw Failure(message: "WebP pictures can be at most 16383 pixels wide or high") }
+        // Its colours are those of the web, so a photo from an iPhone is brought there first.
+        guard let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure(message: "The picture is too big") }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard let flat = ctx.makeImage() else { throw Failure(message: "The picture is too big") }
+        let png = try writeTemp(flat, out)
+        defer { try? FileManager.default.removeItem(at: png.deletingLastPathComponent()) }
+        let args = target == "webp" ? ["-c:v", "libwebp", "-q:v", "85", "-compression_level", "5"] : target == "pcx" ? ["-pix_fmt", "rgb24"] : target == "ppm" ? ["-pix_fmt", "rgb24"] : []
+        return try FFmpeg.make(png, out: out, seconds: nil, tries: [["-map", "0:v:0", "-frames:v", "1"] + (target == "webp" ? [] : ["-update", "1"]) + args])
+    }
+
     private static func imageToImage(_ input: URL, _ target: String, original: URL? = nil) throws -> URL {
+        if Media.writes.contains(target) { return try save(try ImageTools.picture(input), as: target, to: outputURL(for: original ?? input, ext: target)) }
         guard let type = imageType(for: target) else { throw Failure(message: "Unknown format “\(target)”") }
         guard let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0 else {
             throw Failure(message: "\(input.lastPathComponent) isn't a readable image")
@@ -321,10 +415,10 @@ enum Converter {
 
     private static func rasterize(_ img: NSImage, opaque: Bool) throws -> CGImage {
         var size = img.size
-        guard size.width > 0, size.height > 0 else { throw Failure(message: "Image has no size") }
         let longest = max(size.width, size.height)
-        let k = longest < 1024 ? 1024 / longest : 1
-        size = NSSize(width: size.width * k, height: size.height * k)
+        guard size.width > 0, size.height > 0, longest.isFinite else { throw Failure(message: "The picture has no size") }
+        let k = longest < 1024 ? 1024 / longest : min(1, 12_000 / longest)
+        size = NSSize(width: max(1, size.width * k), height: max(1, size.height * k))
         guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
@@ -352,24 +446,31 @@ enum Converter {
 
     // MARK: PDF
 
-    private static func renderPages(_ doc: PDFDocument, of input: URL, as type: UTType, ext: String) throws -> [URL] {
+    /// A page's place and how much to enlarge it. nil for a page without a size, and less for one that would fill the memory: a PDF can claim any size.
+    static func pageSize(_ page: PDFPage, wanted: CGFloat) -> (box: CGRect, scale: CGFloat)? {
+        let box = page.bounds(for: .cropBox), side = max(box.width, box.height)
+        guard side.isFinite, box.width >= 1, box.height >= 1, box.minX.isFinite, box.minY.isFinite else { return nil }
+        return (box, min(wanted, 12_000 / side))
+    }
+
+    private static func renderPages(_ doc: PDFDocument, of input: URL, as ext: String) throws -> [URL] {
         var outs: [URL] = []
-        let scale: CGFloat = 2
         for i in 0..<doc.pageCount {
+            if Task.isCancelled { throw CancellationError() }
             progress?(Double(i) / Double(doc.pageCount))
-            guard let page = doc.page(at: i) else { continue }
-            let box = page.bounds(for: .mediaBox)
-            let w = Int(box.width * scale), h = Int(box.height * scale)
+            guard let page = doc.page(at: i), let (box, scale) = pageSize(page, wanted: 2) else { continue }
+            // The box is that of the page before it is turned.
+            let turned = page.rotation % 180 != 0, w = Int((turned ? box.height : box.width) * scale), h = Int((turned ? box.width : box.height) * scale)
             guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
             ctx.setFillColor(CGColor(gray: 1, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
             ctx.scaleBy(x: scale, y: scale)
-            page.draw(with: .mediaBox, to: ctx)
+            page.draw(with: .cropBox, to: ctx)
             guard let cg = ctx.makeImage() else { continue }
             let out = outputURL(for: input, ext: ext, suffix: doc.pageCount > 1 ? " p\(i + 1)" : "")
-            if (try? write(cg, type: type, to: out)) != nil { outs.append(out) }
+            if (try? save(cg, as: ext, to: out)) != nil { outs.append(out) }
         }
         if outs.isEmpty { throw Failure(message: "Couldn't render \(input.lastPathComponent)") }
         return outs
@@ -395,24 +496,27 @@ enum Converter {
     // MARK: Rich / plain text / Markdown (AppKit text engine; HTML import must run on the main thread)
 
     private static func textDocument(_ input: URL, _ target: String) throws -> URL {
-        try onMain {
-            let out = outputURL(for: input, ext: target)
-            let ext = input.pathExtension.lowercased()
-            if (ext == "md" || ext == "markdown") && target == "html" {
-                let md = try String(contentsOf: input, encoding: .utf8)
-                try Markdown.html(md, title: input.deletingPathExtension().lastPathComponent).write(to: out, atomically: true, encoding: .utf8)
-            } else {
-                try TextDocs.write(try TextDocs.load(input), as: target, to: out)
-            }
+        let out = outputURL(for: input, ext: target), title = (original ?? input).deletingPathExtension().lastPathComponent, k = kind(of: input)
+        // A web page, a book and Markdown already are what the first two want: nothing gets lost on the way.
+        if target == "html" || target == "epub", k == .markdown || k == .book || ["html", "htm", "xhtml"].contains(input.pathExtension.lowercased()) {
+            let page = k == .markdown ? Markdown.html(try TextFile.read(input), title: title) : k == .book ? try Book.html(input) : try TextFile.read(input)
+            if target == "html" { try page.write(to: out, atomically: true, encoding: .utf8) } else { try Book.epub(title: title, body: page).write(to: out) }
             return out
         }
+        try onMain { try TextDocs.write(try TextDocs.load(input), as: target, to: out, title: title) }
+        return out
     }
 
     // MARK: Output naming
 
-    static func outputURL(for input: URL, ext: String, suffix: String = "") -> URL {
-        uniqueURL(dir: input.deletingLastPathComponent(),
+    static func outputURL(for given: URL, ext: String, suffix: String = "") -> URL {
+        let input = original ?? given
+        return uniqueURL(dir: input.deletingLastPathComponent(),
                   base: input.deletingPathExtension().lastPathComponent + " (converted)" + suffix, ext: ext)
+    }
+
+    static func outputFolder(for given: URL, name: String) -> URL {
+        uniqueURL(dir: (original ?? given).deletingLastPathComponent(), base: name + " (converted)", ext: "")
     }
 
     static func uniqueURL(dir: URL, base: String, ext: String) -> URL {

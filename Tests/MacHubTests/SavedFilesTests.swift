@@ -83,13 +83,13 @@ private func names(in folder: URL) throws -> [String] {
         let file = folder.appending(path: name)
         try data.write(to: file)
         try DataDocs.run("/usr/bin/gzip", ["-k", file.path])
-        let out = try DataDocs.extract(file.appendingPathExtension("gz"))
+        let out = try Archives.extract(file.appendingPathExtension("gz"))
         #expect(try names(in: out) == [name])
         #expect(try Data(contentsOf: out.appending(path: name)) == data)
     }
     let bad = folder.appending(path: "bad.gz")
     try Data("not gzip".utf8).write(to: bad)
-    #expect(throws: (any Error).self) { try DataDocs.extract(bad) }
+    #expect(throws: (any Error).self) { try Archives.extract(bad) }
     #expect(try !names(in: folder).contains { $0.hasPrefix("bad (converted)") })
 }
 

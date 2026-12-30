@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 
 /// Spreadsheets, data files, presentations, subtitles and archives. Pure Foundation: no Office needed.
 enum DataDocs {
@@ -6,25 +9,31 @@ enum DataDocs {
 
     // MARK: Helpers
 
-    static func tempDir() throws -> URL {
+    /// A folder of our own. `beside` puts it on the same disk as that file, so what is made in it can be moved there at once.
+    static func tempDir(beside: URL? = nil) throws -> URL {
+        if let beside, let d = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: beside, create: true) { return d }
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("spoke-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
 
     @discardableResult
-    static func run(_ path: String, _ args: [String]) throws -> String {
+    static func run(_ path: String, _ args: [String], in dir: URL? = nil) throws -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
+        if let dir { p.currentDirectoryURL = dir }
         let pipe = Pipe()
+        p.standardInput = FileHandle.nullDevice
         p.standardOutput = pipe
         p.standardError = pipe
         try p.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard p.terminationStatus == 0 else { throw Converter.Failure(message: text.isEmpty ? "\((path as NSString).lastPathComponent) failed" : text) }
+        guard p.terminationStatus == 0 else {
+            throw Converter.Failure(message: text.isEmpty ? "\((path as NSString).lastPathComponent) failed" : String(text.prefix(300)))
+        }
         return text
     }
 
@@ -33,8 +42,21 @@ enum DataDocs {
     }
 
     static func xmlEscape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        // XML has no way to write most control characters: one of them would make the whole file unreadable.
+        String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.value >= 32 || $0 == "\n" || $0 == "\t" || $0 == "\r" }))
+            .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    /// 3.0 → "3", 0.1 + 0.2 → "0.3".
+    static func plain(_ d: Double) -> String {
+        d == d.rounded() && d.magnitude < 1e15 ? String(format: "%.0f", d == 0 ? 0 : d) : String(format: "%.15g", d)
+    }
+
+    /// What a spreadsheet may keep as a number. Phone numbers, "007" and card numbers (over 15 digits) would lose digits, so they stay text.
+    static func isNumber(_ s: String) -> Bool {
+        s.utf8.count < 32 && s.range(of: #"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]{1,3})?$"#, options: .regularExpression) != nil
+            && s.prefix { $0 != "e" && $0 != "E" }.filter(\.isNumber).count <= 15 && Double(s)?.isFinite == true
     }
 
     // MARK: CSV
@@ -69,137 +91,40 @@ enum DataDocs {
         }.joined(separator: "\n") + "\n"
     }
 
-    // MARK: XLSX read
-
-    private final class SharedStrings: NSObject, XMLParserDelegate {
-        var items: [String] = []
-        private var current = ""
-        private var inT = false, inPhonetic = false
-        func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
-            if e == "si" { current = "" }
-            if e == "rPh" { inPhonetic = true }
-            if e == "t" { inT = true }
-        }
-        func parser(_ p: XMLParser, foundCharacters s: String) { if inT, !inPhonetic { current += s } }
-        func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName q: String?) {
-            if e == "t" { inT = false }
-            if e == "rPh" { inPhonetic = false }
-            if e == "si" { items.append(current) }
-        }
-    }
-
-    private final class SheetParser: NSObject, XMLParserDelegate {
-        let shared: [String]
-        var cells: [Int: [Int: String]] = [:]
-        private var row = 0, col = 0, type = "", text = "", inV = false, inT = false
-        init(shared: [String]) { self.shared = shared }
-        static func index(of ref: String) -> (row: Int, col: Int) {
-            var c = 0, r = ""
-            for ch in ref { if ch.isLetter { c = c * 26 + Int(ch.asciiValue ?? 65) - 64 } else { r.append(ch) } }
-            return ((Int(r) ?? 1) - 1, c - 1)
-        }
-        func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
-            if e == "c" { let ix = Self.index(of: a["r"] ?? "A1"); row = ix.row; col = ix.col; type = a["t"] ?? "n"; text = "" }
-            if e == "v" { inV = true }
-            if e == "t" { inT = true }
-        }
-        func parser(_ p: XMLParser, foundCharacters s: String) { if inV || inT { text += s } }
-        func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName q: String?) {
-            if e == "v" { inV = false }
-            if e == "t" { inT = false }
-            if e == "c" {
-                var value = text
-                if type == "s", let i = Int(text), shared.indices.contains(i) { value = shared[i] }
-                if type == "b" { value = text == "1" ? "TRUE" : "FALSE" }
-                if !value.isEmpty { cells[row, default: [:]][col] = value }
-            }
-        }
-    }
-
-    private final class SheetList: NSObject, XMLParserDelegate {
-        var sheets: [(name: String, rid: String)] = []
-        var rels: [String: String] = [:]
-        func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
-            if e == "sheet", let n = a["name"], let r = a["r:id"] { sheets.append((n, r)) }
-            if e == "Relationship", let id = a["Id"], let t = a["Target"] { rels[id] = t }
-        }
-    }
-
-    /// Every sheet of a workbook as (name, rows).
-    static func readXLSX(_ url: URL) throws -> [(name: String, rows: Table)] {
-        let dir = try tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try unzip(url, into: dir)
-        func parse(_ rel: String, _ delegate: XMLParserDelegate) -> Bool {
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent(rel)) else { return false }
-            let p = XMLParser(data: data)
-            p.delegate = delegate
-            return p.parse()
-        }
-        let shared = SharedStrings()
-        _ = parse("xl/sharedStrings.xml", shared)
-        let list = SheetList()
-        guard parse("xl/workbook.xml", list) else { throw Converter.Failure(message: "Not a readable .xlsx workbook") }
-        _ = parse("xl/_rels/workbook.xml.rels", list)
-        var out: [(String, Table)] = []
-        for (i, s) in list.sheets.enumerated() {
-            var target = list.rels[s.rid] ?? "worksheets/sheet\(i + 1).xml"
-            if target.hasPrefix("/") { target.removeFirst() } else { target = "xl/" + target }
-            let sp = SheetParser(shared: shared.items)
-            guard parse(target, sp), !sp.cells.isEmpty else { continue }
-            let maxRow = sp.cells.keys.max() ?? 0
-            let maxCol = sp.cells.values.flatMap { $0.keys }.max() ?? 0
-            let table: Table = (0...maxRow).map { r in (0...maxCol).map { c in sp.cells[r]?[c] ?? "" } }
-            out.append((s.name, table))
-        }
-        guard !out.isEmpty else { throw Converter.Failure(message: "The workbook has no data") }
-        return out
-    }
-
     // MARK: XLSX write
 
-    static func writeXLSX(_ t: Table, to out: URL) throws {
-        let dir = try tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        func file(_ path: String, _ text: String) throws {
-            let u = dir.appendingPathComponent(path)
-            try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try text.write(to: u, atomically: true, encoding: .utf8)
+    static func writeXLSX(_ sheets: [(name: String, rows: Table)]) -> Data {
+        let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n", all = sheets.indices.map { $0 + 1 }
+        var used: Set<String> = []
+        /// Excel wants short names, each only once, without some signs.
+        func title(_ name: String, _ i: Int) -> String {
+            var t = String(name.map { "[]:*?/\\".contains($0) ? "-" : $0 }.prefix(28)).trimmingCharacters(in: CharacterSet(charactersIn: "' "))
+            if t.isEmpty { t = "Sheet\(i)" }
+            if !used.insert(t.lowercased()).inserted { t += " \(i)"; used.insert(t.lowercased()) }
+            return t
         }
-        let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-        try file("[Content_Types].xml", head + """
-        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>
-        """)
-        try file("_rels/.rels", head + """
-        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>
-        """)
-        try file("xl/workbook.xml", head + """
-        <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>
-        """)
-        try file("xl/_rels/workbook.xml.rels", head + """
-        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>
-        """)
-        func column(_ i: Int) -> String {
-            var n = i + 1, s = ""
-            while n > 0 { let r = (n - 1) % 26; s = String(UnicodeScalar(65 + r)!) + s; n = (n - 1) / 26 }
-            return s
-        }
-        var rows = ""
-        for (r, row) in t.enumerated() {
-            rows += "<row r=\"\(r + 1)\">"
-            for (c, v) in row.enumerated() where !v.isEmpty {
-                let ref = column(c) + String(r + 1)
-                if let d = Double(v), v.trimmingCharacters(in: .whitespaces) == v, d.isFinite, !v.hasPrefix("0") || v == "0" || v.contains(".") {
-                    rows += "<c r=\"\(ref)\"><v>\(v)</v></c>"
-                } else {
-                    rows += "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(xmlEscape(v))</t></is></c>"
+        var w = ZipWriter()
+        w.add("[Content_Types].xml", head + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+            + all.map { "<Override PartName=\"/xl/worksheets/sheet\($0).xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" }.joined() + "</Types>")
+        w.add("_rels/.rels", head + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+        w.add("xl/workbook.xml", head + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>"
+            + all.map { "<sheet name=\"\(xmlEscape(title(sheets[$0 - 1].name, $0)))\" sheetId=\"\($0)\" r:id=\"rId\($0)\"/>" }.joined() + "</sheets></workbook>")
+        w.add("xl/_rels/workbook.xml.rels", head + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            + all.map { "<Relationship Id=\"rId\($0)\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet\($0).xml\"/>" }.joined() + "</Relationships>")
+        for (i, sheet) in sheets.enumerated() {
+            let columns = (0..<(sheet.rows.map(\.count).max() ?? 0)).map(Workbook.column)
+            var rows = ""
+            for (r, row) in sheet.rows.enumerated() {
+                rows += "<row r=\"\(r + 1)\">"
+                for (c, v) in row.enumerated() where !v.isEmpty {
+                    let ref = columns[c] + String(r + 1)
+                    rows += isNumber(v) ? "<c r=\"\(ref)\"><v>\(v)</v></c>" : "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(xmlEscape(v))</t></is></c>"
                 }
+                rows += "</row>"
             }
-            rows += "</row>"
+            w.add("xl/worksheets/sheet\(i + 1).xml", head + "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>\(rows)</sheetData></worksheet>")
         }
-        try file("xl/worksheets/sheet1.xml", head + "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>\(rows)</sheetData></worksheet>")
-        try? FileManager.default.removeItem(at: out)
-        try run("/usr/bin/ditto", ["-c", "-k", dir.path, out.path])
+        return w.finish()
     }
 
     // MARK: Table → other text formats
@@ -231,11 +156,19 @@ enum DataDocs {
 
     static func htmlTable(_ t: Table, title: String) -> String {
         var s = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>\(xmlEscape(title))</title><style>table{border-collapse:collapse;font-family:-apple-system,Helvetica,sans-serif}td,th{border:1px solid #ccc;padding:4px 8px}th{background:#f4f4f4}</style></head><body>\n<table>\n"
+        s += htmlRows(t)
+        return s + "</table>\n</body></html>\n"
+    }
+
+    private static func htmlRows(_ t: Table) -> String {
+        var s = ""
         for (i, row) in t.enumerated() {
             let tag = i == 0 ? "th" : "td"
-            s += "<tr>" + row.map { "<\(tag)>\(xmlEscape($0))</\(tag)>" }.joined() + "</tr>\n"
+            s += "<tr>"
+            for v in row { s += "<\(tag)>\(xmlEscape(v).replacingOccurrences(of: "\n", with: "<br>"))</\(tag)>" }
+            s += "</tr>\n"
         }
-        return s + "</table>\n</body></html>\n"
+        return s
     }
 
     static func markdownTable(_ t: Table) -> String {
@@ -280,17 +213,26 @@ enum DataDocs {
     // MARK: Sheet conversions
 
     static func convertSheet(_ input: URL, _ target: String) throws -> [URL] {
-        let ext = input.pathExtension.lowercased()
-        let sheets: [(name: String, rows: Table)]
-        if ext == "xlsx" {
-            sheets = try readXLSX(input)
-        } else {
-            let raw = try String(contentsOf: input, encoding: .utf8)
-            sheets = [("", parseCSV(raw, delimiter: ext == "tsv" ? "\t" : ","))]
+        let all = try Workbook.read(input).sheets.map { (name: $0.name, rows: $0.rows) }
+        #if canImport(AppKit)
+        if target == "pdf" {
+            let filled = all.filter { !$0.rows.isEmpty }
+            guard filled.reduce(0, { $0 + $1.rows.count * ($1.rows.first?.count ?? 0) }) <= 60_000 else { throw Converter.Failure(message: "This sheet is too big for a PDF. Try CSV or Excel") }
+            let page = filled.map { ($0.name.isEmpty ? "" : "<h3>\(xmlEscape($0.name))</h3>") + "<table>\(htmlRows($0.rows))</table>" }.joined(separator: "<br>")
+            let wide = (filled.map { $0.rows.first?.count ?? 0 }.max() ?? 0) > 6, out = Converter.outputURL(for: input, ext: "pdf")
+            try Converter.onMain { try TextDocs.pdf(try TextDocs.attributed(fromHTML: "<html><head><style>body{font:9px Helvetica}td,th{border:1px solid #bbb;padding:3px}</style></head><body>\(page)</body></html>"), to: out, wide: wide) }
+            return [out]
         }
+        #endif
+        if target == "xlsx" || target == "ods" {      // these keep all the sheets in one file
+            let out = Converter.outputURL(for: input, ext: target)
+            try (target == "ods" ? OpenSheet.write(all) : writeXLSX(all)).write(to: out)
+            return [out]
+        }
+        let filled = all.filter { !$0.rows.isEmpty }, sheets = filled.isEmpty ? Array(all.prefix(1)) : filled
         var outs: [URL] = []
         for s in sheets {
-            let suffix = sheets.count > 1 ? " (\(s.name))" : ""
+            let suffix = sheets.count > 1 ? " (\(s.name.map { "/:".contains($0) ? "-" : String($0) }.joined()))" : ""
             let out = Converter.outputURL(for: input, ext: target, suffix: suffix)
             let t = s.rows
             switch target {
@@ -302,7 +244,6 @@ enum DataDocs {
             case "xml": try xmlTable(t).write(to: out, atomically: true, encoding: .utf8)
             case "yaml": try Structured.yaml(Structured.object(fromJSON: json(t))).write(to: out, atomically: true, encoding: .utf8)
             case "txt": try text(t).write(to: out, atomically: true, encoding: .utf8)
-            case "xlsx": try writeXLSX(t, to: out)
             default: throw Converter.Failure(message: "Can't make \(target.uppercased()) from a spreadsheet")
             }
             outs.append(out)
@@ -310,40 +251,44 @@ enum DataDocs {
         return outs
     }
 
-    // MARK: Presentations (.pptx text)
+    // MARK: Presentations (.pptx and .odp text)
 
     private final class SlideParser: NSObject, XMLParserDelegate {
-        var paragraphs: [String] = []
-        private var current = "", inT = false
+        var paragraphs: [String] = [], pages: [[String]] = []
+        private var current = "", inT = false, inNotes = false
         func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName q: String?, attributes a: [String: String]) {
             if e == "a:p" { current = "" }
             if e == "a:t" { inT = true }
+            if e == "draw:page" { paragraphs = [] }
+            if e == "presentation:notes" { inNotes = true }
+            if e == "text:p", !inNotes { current = ""; inT = true }
         }
         func parser(_ p: XMLParser, foundCharacters s: String) { if inT { current += s } }
         func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName q: String?) {
-            if e == "a:t" { inT = false }
-            if e == "a:p" { let t = current.trimmingCharacters(in: .whitespaces); if !t.isEmpty { paragraphs.append(t) } }
+            if e == "draw:page" { pages.append(paragraphs) }
+            if e == "presentation:notes" { inNotes = false }
+            if e == "a:t" || e == "text:p" { inT = false }
+            if e == "a:p" || (e == "text:p" && !inNotes) { let t = current.trimmingCharacters(in: .whitespaces); if !t.isEmpty { paragraphs.append(t) } }
         }
     }
 
-    static func convertSlides(_ input: URL, _ target: String) throws -> URL {
-        let dir = try tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try unzip(input, into: dir)
-        let slidesDir = dir.appendingPathComponent("ppt/slides")
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: slidesDir.path)) ?? [])
-            .filter { $0.hasPrefix("slide") && $0.hasSuffix(".xml") }
-            .sorted { (Int($0.filter(\.isNumber)) ?? 0) < (Int($1.filter(\.isNumber)) ?? 0) }
-        guard !names.isEmpty else { throw Converter.Failure(message: "No slides found in \(input.lastPathComponent)") }
-        var slides: [[String]] = []
-        for n in names {
-            guard let data = try? Data(contentsOf: slidesDir.appendingPathComponent(n)) else { continue }
-            let sp = SlideParser()
-            let p = XMLParser(data: data)
+    static func slideText(_ input: URL) throws -> [[String]] {
+        let zip = try ZipFile(input)
+        func read(_ name: String) throws -> SlideParser {
+            let sp = SlideParser(), p = XMLParser(data: try zip.data(name) ?? Data())
             p.delegate = sp
             p.parse()
-            slides.append(sp.paragraphs)
+            return sp
         }
+        if zip.has("content.xml") { return try read("content.xml").pages }      // OpenDocument keeps all slides in one file
+        let names = zip.entries.map(\.name).filter { $0.hasPrefix("ppt/slides/slide") && $0.hasSuffix(".xml") }
+            .sorted { (Int($0.filter(\.isNumber)) ?? 0) < (Int($1.filter(\.isNumber)) ?? 0) }
+        guard !names.isEmpty else { throw Converter.Failure(message: "No slides found in \(input.lastPathComponent)") }
+        return try names.map { try read($0).paragraphs }
+    }
+
+    static func convertSlides(_ input: URL, _ target: String) throws -> URL {
+        let slides = try slideText(input)
         let out = Converter.outputURL(for: input, ext: target)
         let result: String
         switch target {
@@ -370,77 +315,57 @@ enum DataDocs {
     // MARK: Subtitles
 
     static func convertSubtitle(_ input: URL, _ target: String) throws -> URL {
-        let raw = try String(contentsOf: input, encoding: .utf8).replacingOccurrences(of: "\r\n", with: "\n")
+        let text = try Subtitles(try TextFile.read(input), ext: input.pathExtension.lowercased()).write(target)
         let out = Converter.outputURL(for: input, ext: target)
-        let time = #"\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s+-->"#
-        var cues: [(time: String, text: [String])] = []
-        for block in raw.components(separatedBy: "\n\n") {
-            let lines = block.components(separatedBy: "\n").filter { !$0.isEmpty }
-            guard let ti = lines.firstIndex(where: { $0.range(of: time, options: .regularExpression) != nil }) else { continue }
-            cues.append((lines[ti], Array(lines[(ti + 1)...])))
-        }
-        guard !cues.isEmpty else { throw Converter.Failure(message: "No subtitles found in \(input.lastPathComponent)") }
-        var text: String
-        switch target {
-        case "vtt":
-            text = "WEBVTT\n\n" + cues.map { $0.time.replacingOccurrences(of: ",", with: ".") + "\n" + $0.text.joined(separator: "\n") }.joined(separator: "\n\n") + "\n"
-        case "srt":
-            text = cues.enumerated().map { "\($0.offset + 1)\n" + $0.element.time.replacingOccurrences(of: ".", with: ",") + "\n" + $0.element.text.joined(separator: "\n") }
-                .joined(separator: "\n\n") + "\n"
-        case "txt":
-            text = cues.map { $0.text.joined(separator: " ") }.joined(separator: "\n") + "\n"
-        default: throw Converter.Failure(message: "Can't make \(target.uppercased()) from subtitles")
-        }
         try text.write(to: out, atomically: true, encoding: .utf8)
         return out
     }
 
-    // MARK: Archives
-
-    static func extract(_ input: URL) throws -> URL {
-        let name = input.deletingPathExtension().lastPathComponent.replacingOccurrences(of: ".tar", with: "")
-        let dir = Converter.uniqueURL(dir: input.deletingLastPathComponent(), base: name + " (converted)", ext: "")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        do {
-            switch input.pathExtension.lowercased() {
-            case "zip": try run("/usr/bin/ditto", ["-x", "-k", input.path, dir.path])
-            case "gz" where !input.lastPathComponent.lowercased().hasSuffix(".tar.gz"):
-                // Unpacked in place: reading the output as text would damage anything that isn't text.
-                let copy = dir.appendingPathComponent(name + ".gz")
-                try FileManager.default.copyItem(at: input, to: copy)
-                try run("/usr/bin/gunzip", [copy.path])
-            default: try run("/usr/bin/tar", ["-xf", input.path, "-C", dir.path])
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: dir)
-            throw error
-        }
-        return dir
-    }
 }
 
 // MARK: - JSON / plist / YAML / XML
 
 enum Structured {
+    static func isBool(_ n: NSNumber) -> Bool {
+        #if canImport(Darwin)
+        CFGetTypeID(n) == CFBooleanGetTypeID()
+        #else
+        String(cString: n.objCType) == "c"
+        #endif
+    }
+
     static func object(fromJSON text: String) throws -> Any {
         guard let data = text.data(using: .utf8) else { throw Converter.Failure(message: "Not valid JSON") }
         return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
     }
 
+    /// Data files, and what each can become.
+    static let extensions: Set<String> = ["json", "plist", "yaml", "yml", "toml", "ini", "cfg", "xml", "jsonl", "ndjson", "geojson", "ics", "vcf", "webmanifest", "ipynb"]
+
     static func load(_ input: URL) throws -> Any {
-        let data = try Data(contentsOf: input)
-        if input.pathExtension.lowercased() == "plist" {
-            return jsonSafe(try PropertyListSerialization.propertyList(from: data, options: [], format: nil))
+        let data = try Data(contentsOf: input), ext = input.pathExtension.lowercased()
+        func text() -> String { TextFile.decode(data).text }
+        switch ext {
+        case "plist": return jsonSafe(try PropertyListSerialization.propertyList(from: data, options: [], format: nil))
+        case "yaml", "yml": return try YAML.parse(text())
+        case "toml": return try TOML.parse(text())
+        case "ini", "cfg": return try DataFormats.ini(text())
+        case "xml": return try DataFormats.xml(data)
+        case "jsonl", "ndjson": return try DataFormats.jsonLines(text())
+        case "ics", "vcf": return try DataFormats.cards(text())
+        default:
+            do { return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) }
+            catch { throw Converter.Failure(message: "\(input.lastPathComponent) isn't valid JSON") }
         }
-        do { return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) }
-        catch { throw Converter.Failure(message: "\(input.lastPathComponent) isn't valid JSON") }
     }
 
     /// Plists can hold dates and binary data, which JSON can't: turn them into strings.
-    static func jsonSafe(_ v: Any) -> Any {
+    static func jsonSafe(_ v: Any) -> Any { jsonSafe(v, 0) }
+    private static func jsonSafe(_ v: Any, _ depth: Int) -> Any {
+        if depth > 200 { return NSNull() }      // a file made to nest without end
         switch v {
-        case let d as [String: Any]: return d.mapValues(jsonSafe)
-        case let a as [Any]: return a.map(jsonSafe)
+        case let d as [String: Any]: return d.mapValues { jsonSafe($0, depth + 1) }
+        case let a as [Any]: return a.map { jsonSafe($0, depth + 1) }
         case let d as Date: return ISO8601DateFormatter().string(from: d)
         case let d as Data: return d.base64EncodedString()
         default: return v
@@ -462,6 +387,15 @@ enum Structured {
             try PropertyListSerialization.data(fromPropertyList: clean, format: .xml, options: 0).write(to: out)
         case "xml":
             try xml(value).write(to: out, atomically: true, encoding: .utf8)
+        case "toml":
+            try TOML.write(value).write(to: out, atomically: true, encoding: .utf8)
+        case "ini":
+            try DataFormats.ini(from: value).write(to: out, atomically: true, encoding: .utf8)
+        case "jsonl":
+            try ((value as? [Any]) ?? [value]).map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed]), as: UTF8.self) + "\n" }
+                .joined().write(to: out, atomically: true, encoding: .utf8)
+        case "xlsx":
+            try DataDocs.writeXLSX([("", try table(value))]).write(to: out)
         case "csv", "tsv":
             try DataDocs.csv(try table(value), delimiter: target == "tsv" ? "\t" : ",").write(to: out, atomically: true, encoding: .utf8)
         default: throw Converter.Failure(message: "Can't make \(target.uppercased()) from this data file")
@@ -481,21 +415,21 @@ enum Structured {
         var rows: [Any]
         if let a = v as? [Any] { rows = a }
         else if let d = v as? [String: Any], d.count == 1, let a = d.values.first as? [Any] { rows = a }
-        else { throw Converter.Failure(message: "The JSON isn't a list of records") }
+        else { throw Converter.Failure(message: "This file isn't a list of records") }
         if rows.allSatisfy({ $0 is [Any] }) { return rows.map { ($0 as! [Any]).map(cell) } }
         var headers: [String] = []
         for r in rows { if let d = r as? [String: Any] { for k in d.keys.sorted() where !headers.contains(k) { headers.append(k) } } }
-        guard !headers.isEmpty else { throw Converter.Failure(message: "The JSON isn't a list of records") }
+        guard !headers.isEmpty else { throw Converter.Failure(message: "This file isn't a list of records") }
         var t: DataDocs.Table = [headers]
         for r in rows { let d = (r as? [String: Any]) ?? [:]; t.append(headers.map { d[$0].map(cell) ?? "" }) }
         return t
     }
 
-    private static func cell(_ v: Any) -> String {
+    static func cell(_ v: Any) -> String {
         switch v {
         case is NSNull: return ""
         case let s as String: return s
-        case let n as NSNumber: return CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "true" : "false") : n.stringValue
+        case let n as NSNumber: return isBool(n) ? (n.boolValue ? "true" : "false") : n.stringValue
         default:
             let d = (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])) ?? Data()
             return String(decoding: d, as: UTF8.self)
@@ -538,7 +472,7 @@ enum Structured {
         case let d as [String: Any]: return d.isEmpty ? "{}" : "{}"
         case let a as [Any]: return a.isEmpty ? "[]" : "[]"
         case let s as String: return needsQuotes(s) ? quote(s) : s
-        case let n as NSNumber: return CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "true" : "false") : n.stringValue
+        case let n as NSNumber: return isBool(n) ? (n.boolValue ? "true" : "false") : n.stringValue
         default: return quote("\(v)")
         }
     }
@@ -546,12 +480,12 @@ enum Structured {
     private static func needsQuotes(_ s: String) -> Bool {
         if s.isEmpty || s != s.trimmingCharacters(in: .whitespaces) { return true }
         if ["true", "false", "null", "yes", "no", "on", "off", "~"].contains(s.lowercased()) { return true }
-        if Double(s) != nil { return true }
-        if s.contains(": ") || s.contains(" #") || s.contains("\n") || s.contains("\"") || s.contains("\t") { return true }
+        if s.first!.isNumber || "+-.".contains(s.first!) { return true }      // 12:30 and 2026-01-02 would be read as a number and a date
+        if s.contains(": ") || s.hasSuffix(":") || s.contains(" #") || s.contains("\n") || s.contains("\"") || s.contains("\t") { return true }
         return "-?:,[]{}#&*!|>'\"%@`".contains(s.first!)
     }
 
-    private static func quote(_ s: String) -> String {
+    static func quote(_ s: String) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: [s], options: [.withoutEscapingSlashes])) ?? Data()
         var t = String(decoding: data, as: UTF8.self)
         t.removeFirst(); t.removeLast()
