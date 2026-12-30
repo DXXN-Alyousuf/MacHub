@@ -75,7 +75,7 @@ enum SafeSave {
         // On the same disk, so that changing places is one step.
         let dir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: file, create: true)
         defer { try? fm.removeItem(at: dir) }
-        let new = dir.appendingPathComponent(file.lastPathComponent)
+        let new = dir.appendingPathComponent(file.pathExtension.isEmpty ? "new" : "new." + file.pathExtension)      // short: macOS can't write a picture to the longest names
         try write(new)
         guard fm.fileExists(atPath: new.path) else { throw Converter.Failure(message: "Couldn't write \(file.lastPathComponent)") }
         var kept: NSURL?

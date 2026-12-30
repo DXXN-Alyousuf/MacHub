@@ -353,7 +353,8 @@ extension TextEditingTests {
         #expect(p[kCGImagePropertyPixelWidth] as? Int == 300 && p[kCGImagePropertyPixelHeight] as? Int == 400 && (p[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
         #expect((p[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:05:06 07:08:09")
         #expect((p[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String == "Camera")
-        #expect(CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageIfAbsent: false] as CFDictionary) == nil)
+        // As large as the picture, so not one that was kept inside.
+        #expect(CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceThumbnailMaxPixelSize: 5000] as CFDictionary).map { [$0.width, $0.height] } == [300, 400])
     }
 }
 
@@ -449,7 +450,12 @@ extension TextEditingTests {
             let link = page.annotations.first { $0.type == "Link" }
             return (link?.action as? PDFActionGoTo)?.destination.page ?? link?.destination?.page
         }
-        #expect(target(second) === saved.page(at: 0) && target(last) === second)
+        func links(_ doc: PDFDocument) -> String {
+            (0..<doc.pageCount).compactMap { doc.page(at: $0) }.map { page in page.annotations.map { a in
+                "\(a.type ?? "-") \(a.action.map { "\(Swift.type(of: $0))" } ?? "no action") → \(target(page).map { doc.index(for: $0) } ?? -1)"
+            }.joined(separator: ", ") }.joined(separator: " | ")
+        }
+        #expect(target(second) === saved.page(at: 0) && target(last) === second, "\(links(saved)), before: \(links(editor.doc))")
         let marks = saved.outlineRoot
         #expect(marks?.numberOfChildren == 1 && marks?.child(at: 0)?.label == "Last" && marks?.child(at: 0)?.destination?.page === last)
     }

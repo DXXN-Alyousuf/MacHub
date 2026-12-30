@@ -190,13 +190,13 @@ import UniformTypeIdentifiers
 
     @Test func oddNamesAreOnlyNames() throws {
         let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
-        let picture = Sample.picture()
+        let png = try Data(contentsOf: try Converter.write(Sample.picture(), type: .png, to: dir.appending(path: "sample.png")))
         let names = ["-rf.png", "-i.png", "a\nb.png", "$(touch HACKED).png", "'; touch HACKED; '.png", "\"quoted\".png", "%s%n%d.png", "file:x.png", "é e\u{301} 👩‍👩‍👧.png", ".hidden.png", "no ending", "two..dots.png", " space .png",
                      String(repeating: "n", count: 250) + ".png", String(repeating: "ü", count: 120) + ".png"]
         for name in names {
             let file = dir.appendingPathComponent(name)
             try? FileManager.default.removeItem(at: file)
-            _ = try Converter.write(picture, type: .png, to: file)
+            try png.write(to: file)
             for target in ["jpeg", "webp", "pdf"] where Converter.targets(for: file).contains(target) {
                 do {
                     let out = try Converter.convert(file, to: target)[0]

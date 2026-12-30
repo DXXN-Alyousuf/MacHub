@@ -61,10 +61,11 @@ enum MediaDocs {
             let stl = try Converter.apart { try convert3D(model, "stl") }
             return try Converter.$original.withValue(Converter.original ?? input) { try convert3D(stl, target) }
         }
-        let out = Converter.outputURL(for: input, ext: target)
+        let out = Converter.outputURL(for: input, ext: target), noShape = Converter.Failure(message: "\(input.lastPathComponent) has no 3D shape in it that can be read")
         do {
             if ["usdz", "dae", "scn"].contains(target) {
                 let scene = try SCNScene(url: input, options: nil)
+                guard !scene.rootNode.childNodes(passingTest: { node, _ in node.geometry != nil }).isEmpty else { throw noShape }
                 guard scene.write(to: out, options: nil, delegate: nil, progressHandler: nil) else {
                     throw Converter.Failure(message: "This Mac couldn't write .\(target)")
                 }
@@ -76,6 +77,8 @@ enum MediaDocs {
                     guard MDLAsset.canImportFileExtension(ext) else { throw Converter.Failure(message: "This Mac can't read .\(ext) models") }
                     asset = MDLAsset(url: input)
                 }
+                // What can't be read opens as a model with nothing in it.
+                guard asset.childObjects(of: MDLMesh.self).contains(where: { ($0 as? MDLMesh)?.vertexCount ?? 0 > 0 }) else { throw noShape }
                 guard MDLAsset.canExportFileExtension(target) else { throw Converter.Failure(message: "This Mac can't write .\(target)") }
                 try asset.export(to: out)
             }

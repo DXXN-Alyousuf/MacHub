@@ -575,9 +575,9 @@ enum Converter {
         return uniqueURL(dir: place, base: base, ext: ext, besides: dir)
     }
 
-    /// A name can have 255 bytes. A longer one loses the end of its first part, and keeps what was added, such as " (converted)".
+    /// A name can have 255 bytes, and the tools that write need some of them for a name of their own in the meantime. A longer one loses the end of its first part, and keeps what was added, such as " (converted)".
     static func fitting(_ base: String, _ ext: String) -> String {
-        let room = 250 - ext.utf8.count      // for the dot and a number
+        let room = 225 - ext.utf8.count
         guard base.utf8.count > room else { return base }
         let added = base.range(of: " (", options: .backwards).map { String(base[$0.lowerBound...]) }.flatMap { $0.utf8.count < 60 ? $0 : nil } ?? ""
         var name = base.dropLast(added.count)
