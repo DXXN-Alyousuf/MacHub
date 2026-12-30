@@ -86,4 +86,10 @@ jobs:
             echo
             echo "SHA-256: \`$(sha256sum "$dmg" | cut -d' ' -f1)\`"
           } > notes.md
-          gh release create "$TAG" "$dmg" --verify-tag --prerelease --title "Mac Hub ${TAG#v}" --notes-file notes.md
+          # A tag made on GitHub's "New release" page comes with a release that is still empty.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$dmg" --clobber
+            gh release edit "$TAG" --prerelease --title "Mac Hub ${TAG#v}" --notes-file notes.md
+          else
+            gh release create "$TAG" "$dmg" --verify-tag --prerelease --title "Mac Hub ${TAG#v}" --notes-file notes.md
+          fi
