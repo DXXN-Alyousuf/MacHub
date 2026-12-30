@@ -163,7 +163,7 @@ struct Wedge: Codable, Identifiable, Equatable {
     static let builtinNames = ["timer", "colorPicker", "calculator", "caffeine", "mirror", "screenshot", "plainClipboard",
                                "emoji", "copyIP", "darkMode", "sleepDisplay", "screenSaver", "missionControl",
                                "emptyTrash", "ejectDisks", "toggleShelf", "reopenShelf", "shelfFromClipboard",
-                               "cleanLinks", "pasteClean", "pasteOneLine", "screenText", "autoClicker"]
+                               "cleanLinks", "pasteClean", "pasteOneLine", "screenText", "autoClicker", "backgroundEditor"]
     static let builtinDefaults: [String: (String, String)] = [
         "timer": ("Timer", "timer"),
         "colorPicker": ("Color Picker", "eyedropper"),
@@ -188,6 +188,7 @@ struct Wedge: Codable, Identifiable, Equatable {
         "pasteOneLine": ("Paste One Line", "arrow.right.to.line"),
         "screenText": ("Copy Text", "text.viewfinder"),
         "autoClicker": ("Auto Clicker", "cursorarrow.click.2"),
+        "backgroundEditor": ("Background Editor", "person.and.background.dotted"),
     ]
 
     static func appURL(_ app: String) -> URL? {
@@ -197,9 +198,9 @@ struct Wedge: Codable, Identifiable, Equatable {
 
     static let actionNames = ["airdrop", "copy", "copyPath", "copyName", "reveal", "open", "quicklook", "terminal",
                               "move", "zip", "mergePDF", "mail", "shelf", "trash", "removeBackground",
-                              "resizeImage", "compressImage", "removeLocation"]
+                              "editBackground", "resizeImage", "compressImage", "removeLocation"]
     /// Actions that only work on pictures. Wheels leave them out when any of the files is something else.
-    static let imageActions: Set<String> = ["removeBackground", "resizeImage", "compressImage", "removeLocation"]
+    static let imageActions: Set<String> = ["removeBackground", "editBackground", "resizeImage", "compressImage", "removeLocation"]
     static let actionDefaults: [String: (String, String)] = [
         "airdrop": ("AirDrop", "dot.radiowaves.left.and.right"),
         "copy": ("Copy", "doc.on.doc"),
@@ -216,6 +217,7 @@ struct Wedge: Codable, Identifiable, Equatable {
         "mergePDF": ("Merge PDF", "rectangle.stack"),
         "shelf": ("Shelf", "tray.and.arrow.down"),
         "removeBackground": ("Remove Background", "person.crop.rectangle"),
+        "editBackground": ("Background Editor", "person.and.background.dotted"),
         "resizeImage": ("Resize", "arrow.down.right.and.arrow.up.left"),
         "compressImage": ("Smaller File", "arrow.down.circle"),
         "removeLocation": ("Remove Location", "location.slash"),
@@ -276,7 +278,7 @@ struct Config: Codable, Equatable {
     var haptics: Bool?
     var wheels: [Wheel]
 
-    static let currentSchema = 7
+    static let currentSchema = 8
 
     static var sample: Config {
         func fmt(_ to: String) -> Wedge { Wedge(type: "format", params: ["to": to]) }
@@ -321,12 +323,17 @@ struct Config: Codable, Equatable {
         return Wheel(name: "Images", trigger: [.command], wedges: [
             image("resizeImage", title: "Half Size", extra: ["size": "50%"]), image("resizeImage", title: "Fit 1920", extra: ["size": "1920"]),
             image("resizeImage", title: "Fit 1080", extra: ["size": "1080"]),
-            image("compressImage"), image("removeLocation"), image("removeBackground"),
+            image("compressImage"), image("removeLocation"), image("removeBackground"), editBackground,
         ])
     }
 
-    /// Tools added to the Tools wheel in schema 7.
-    static var newTools: [Wedge] { ["screenText", "autoClicker"].map { Wedge(type: "builtin", params: ["name": $0]) } }
+    /// Tools added to the Tools wheel since schema `old`.
+    static func newTools(since old: Int) -> [Wedge] {
+        ((old < 7 ? ["screenText", "autoClicker"] : []) + ["backgroundEditor"]).map { Wedge(type: "builtin", params: ["name": $0]) }
+    }
+
+    /// Added to the Images wheel in schema 8.
+    static var editBackground: Wedge { Wedge(type: "action", params: ["name": "editBackground"]) }
 
     static var clipboardWheel: Wheel {
         Wheel(name: "Clipboard", trigger: [], wedges: ["cleanLinks", "pasteClean", "pasteOneLine"].map {
@@ -346,7 +353,7 @@ struct Config: Codable, Equatable {
                 tool("timer", title: "Pomodoro", extra: ["minutes": "25"]),
                 tool("colorPicker"), tool("calculator"), tool("caffeine"), tool("mirror"),
                 tool("screenshot"), tool("plainClipboard"), tool("emoji"), tool("toggleShelf"),
-            ] + newTools),
+            ] + newTools(since: 0)),
             Wheel(name: "Apps", trigger: [], wedges: [
                 app("com.apple.finder"), app("com.apple.Safari"), app("com.apple.mail"), app("com.apple.Notes"),
                 app("com.apple.MobileSMS"), app("com.apple.iCal"), app("com.apple.Music"), app("com.apple.Photos"),

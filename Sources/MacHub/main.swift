@@ -214,6 +214,33 @@ if args.count == 3, args[1] == "--speech-helper" {
         catch { print("ERROR: \(error.localizedDescription)"); fflush(stdout); _exit(1) }
     }
     dispatchMain()
+} else if let i = args.firstIndex(of: "--render-editor"), args.count > i + 2 {
+    // Debug: draw the Background Editor with a photo in it to a PNG. Optional: --keep (the Keep brush), --blur or --colour (a new background), --dark
+    _ = NSApplication.shared
+    DispatchQueue.main.async {
+        let editor = BackgroundEditor.shared, win = editor.makeWindow(), host = win.contentView!
+        win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
+        win.orderBack(nil)
+        editor.open(URL(fileURLWithPath: args[i + 2]))
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                guard editor.small != nil || editor.file == nil else { return }
+                if args.contains("--keep") { editor.tool = .keep }
+                if args.contains("--blur") { editor.use(.blur) }
+                if args.contains("--colour") { editor.colour = .orange; editor.use(.colour) }
+                timer.invalidate()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    host.layoutSubtreeIfNeeded()
+                    if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                        host.cacheDisplay(in: host.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
+                    }
+                    exit(editor.small == nil ? 1 : 0)
+                }
+            }
+        }
+    }
+    NSApp.run()
 } else if let i = args.firstIndex(of: "--convert"), args.count > i + 2 {
     _ = NSApplication.shared
     DispatchQueue.global().async {

@@ -56,9 +56,10 @@ final class ConfigStore {
                 // Same layout, newer defaults: keep the user's wheels and add the tool wheels.
                 try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("schema\(old).bak"))
                 // Only the wheels newer than the file, so deleted ones don't come back.
-                let missing = (old < 5 ? Config.addedWheels : []) + (old < 6 ? [Config.clipboardWheel] : []) + [Config.imagesWheel]
-                if let tools = cfg.wheels.firstIndex(where: { $0.name == "Tools" }) {
-                    cfg.wheels[tools].wedges += Config.newTools.filter { new in !cfg.wheels[tools].wedges.contains { $0.params?["name"] == new.params?["name"] } }
+                let missing = (old < 5 ? Config.addedWheels : []) + (old < 6 ? [Config.clipboardWheel] : []) + (old < 7 ? [Config.imagesWheel] : [])
+                for (name, new) in [("Tools", Config.newTools(since: old)), ("Images", [Config.editBackground])] {
+                    guard let i = cfg.wheels.firstIndex(where: { $0.name == name }) else { continue }
+                    cfg.wheels[i].wedges += new.filter { new in !cfg.wheels[i].wedges.contains { $0.params?["name"] == new.params?["name"] } }
                 }
                 for w in missing where !cfg.wheels.contains(where: { $0.name == w.name }) { cfg.wheels.append(w) }
                 cfg.schema = Config.currentSchema

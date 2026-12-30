@@ -8,6 +8,17 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 
 - [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
+- [ ] **Background Editor: many pictures at once.** The same background for a whole batch.
+- [ ] **Background Editor: trim the edges.** Crop the picture to its subject.
+
+## 2.2 (beta)
+
+- [x] **Background Editor.** A window that shows the cut-out before you save it. It is on the Tools and Images wheels:
+  - choose which people or things stay when there are several
+  - erase and bring back parts with a brush
+  - put a colour, a blur or another picture behind the subject
+  - save, copy or drag the result out; the original stays as it is
+- [x] "Remove Background" keeps photos from a phone the right way up
 
 ## 2.1.2
 

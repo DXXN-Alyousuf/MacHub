@@ -125,6 +125,7 @@ import Observation
         if StatusMenu.shared.isDictating { return "Finish the dictation" }
         if ScrollShot.shared.capturing { return "Finish the capture" }
         if AutoClicker.shared.isRunning { return "Stop the auto clicker" }
+        if BackgroundEditor.shared.touched { return "Save or close the cut-out" }
         if ActionRunner.jobs > 0 { return "Wait until the running job is done" }
         if Tools.hasTimer { return "Wait for the timer or cancel it" }
         return Tools.awakeOn ? "Turn off Keep Awake" : nil

@@ -54,6 +54,12 @@ enum ImageTools {
 
     // MARK: Reading
 
+    /// The first picture in a file at full size, turned the right way up.
+    static func picture(_ input: URL) throws -> CGImage {
+        let src = try source(input)
+        return try upright(src, side: longestSide(src))
+    }
+
     private static func source(_ input: URL) throws -> CGImageSource {
         guard let src = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(src) > 0,
               CGImageSourceCreateImageAtIndex(src, 0, nil) != nil else {
@@ -105,7 +111,7 @@ enum ImageTools {
     // MARK: Writing
 
     /// No orientation or metadata is passed on, so the picture is written upright with no old orientation tag.
-    private static func encode(_ image: CGImage, uti: String, to out: URL, quality: Double) throws {
+    static func encode(_ image: CGImage, uti: String, to out: URL, quality: Double) throws {
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, uti as CFString, 1, nil) else {
             throw Converter.Failure(message: "This Mac can't write \(out.pathExtension)")
         }

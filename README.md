@@ -26,6 +26,7 @@ Mac Hub lives in the menu bar. Besides the wheel it has dictation, a shelf for f
 ## What it does
 
 - **Wheels.** Drag files in Finder and hold ⌘: a wheel of actions opens at the pointer. Drop the files on an action to convert, compress, AirDrop, move and more. Pictures get their own wheel: resize, make smaller, remove the location or remove the background.
+- **Background Editor (beta, from 2.2).** Cut the subject out of a picture and see it before you save. Choose who stays, correct the edge with a brush, and put a colour, a blur or another picture behind it. It runs on your Mac.
 - **Tools wheels.** With nothing selected, the same wheel holds a timer, auto clicker, colour picker, calculator, keep awake, camera mirror, screenshot, emoji, your apps and system actions.
 - **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives, using what macOS already has. Results are saved beside the original and never overwrite it, and long conversions show how far they are.
 - **Shelf.** Hold a dragged file at the screen edge and a shelf slides in. Collect files there, then drag them out together.

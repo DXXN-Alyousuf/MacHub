@@ -163,6 +163,9 @@ enum ActionRunner {
             background(urls) { u in _ = try BackgroundRemoval.remove(u); return 1 } done: { made, errors in
                 errors.isEmpty ? "Removed background from \(plural(made))" : errors[0]
             }
+        case "editBackground":
+            MainActor.assumeIsolated { BackgroundEditor.shared.show(urls[0]) }
+            if urls.count > 1 { Toast.show("Opened the first of \(urls.count) pictures") }
         case "resizeImage":
             let size = wedge.params?["size"] ?? "50%"
             background(urls) { u in _ = try ImageTools.resize(u, to: size); return 1 } done: { made, errors in
