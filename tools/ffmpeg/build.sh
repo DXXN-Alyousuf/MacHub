@@ -26,6 +26,10 @@ fetch webp   e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564 ht
 fetch vpx    1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz
 fetch ffmpeg 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
 
+# A flag for PowerPC Macs, which today's linker doesn't know any more.
+sed 's/-force_cpusubtype_ALL//g' "$SRC/vorbis/configure" >"$SRC/vorbis/configure.new"
+cat "$SRC/vorbis/configure.new" >"$SRC/vorbis/configure"      # it stays a program
+
 lib() {      # name, extra configure options…
   local name="$1"; shift
   echo "== $name"

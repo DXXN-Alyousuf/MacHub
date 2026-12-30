@@ -45,7 +45,8 @@ final class PhotoEditor: FileEditor {
     @ObservationIgnored private let source: URL
     /// As it was when a slider was taken.
     @ObservationIgnored private var before: PhotoEdit?
-    @ObservationIgnored private var drawing = false, drawAgain = false
+    @ObservationIgnored private var drawing = false
+    @ObservationIgnored private var drawAgain = false
     @ObservationIgnored private let queue = DispatchQueue(label: "local.machub.photo-editor", qos: .userInitiated)
     @ObservationIgnored private lazy var view = PhotoCanvas(self)
 
@@ -55,7 +56,12 @@ final class PhotoEditor: FileEditor {
     var canRedo: Bool { history.canRedo }
 
     nonisolated static func load(_ url: URL) throws -> Loaded {
-        let full = try Converter.withReadablePicture(url) { try ImageTools.picture($0) }
+        let full = try Converter.withReadablePicture(url) { file in
+            // Each million pixels takes 4 MB, several times over.
+            if let src = CGImageSourceCreateWithURL(file as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+               let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double, w * h > 250_000_000 { throw PhotoEdit.failure }
+            return try ImageTools.picture(file)
+        }
         let side = max(full.width, full.height), k = min(1, 1800 / CGFloat(side))
         var small = full
         if k < 1 {

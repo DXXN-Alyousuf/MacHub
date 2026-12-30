@@ -1,0 +1,484 @@
+import AppKit
+import AVFoundation
+import Foundation
+import ImageIO
+import PDFKit
+import Testing
+import UniformTypeIdentifiers
+@testable import MacHub
+
+private func folder() throws -> URL {
+    let u = FileManager.default.temporaryDirectory.appending(path: "machub-files-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    return u
+}
+
+private func rgb(_ image: CGImage, _ x: Int, _ y: Int) -> [Int] {
+    let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.draw(image, in: CGRect(x: -x, y: -y, width: image.width, height: image.height))
+    return (0..<3).map { Int(ctx.data!.load(fromByteOffset: $0, as: UInt8.self)) }
+}
+
+private func near(_ a: [Int], _ b: [Int], _ by: Int = 12) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) <= by } }
+
+/// 200 × 100, a different colour in each quarter, as seen from the bottom left.
+private let red = [220, 30, 30], green = [30, 200, 30], blue = [30, 30, 220], yellow = [220, 220, 30]
+private func quarters() -> CGImage {
+    let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    for (c, x, y) in [(red, 0, 0), (green, 100, 0), (blue, 0, 50), (yellow, 100, 50)] {
+        ctx.setFillColor(CGColor(srgbRed: CGFloat(c[0]) / 255, green: CGFloat(c[1]) / 255, blue: CGFloat(c[2]) / 255, alpha: 1))
+        ctx.fill(CGRect(x: x, y: y, width: 100, height: 50))
+    }
+    return ctx.makeImage()!
+}
+
+@MainActor private func wait(_ what: String, _ done: () -> Bool) async throws {
+    for _ in 0..<1200 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+    try #require(done(), "\(what)")
+}
+
+@Suite struct SavingTests {
+    @Test func theOldVersionGoesToTheTrash() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "list.txt")
+        try "old".write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
+        let kept = try #require(try SafeSave.replace(file, backup: true) { try Data("new".utf8).write(to: $0) })
+        defer { try? FileManager.default.removeItem(at: kept) }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "new" && String(contentsOf: kept, encoding: .utf8) == "old")
+        #expect(kept.lastPathComponent.hasPrefix("list (before editing)") && kept.path.contains(".Trash"))
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o640)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["list.txt"])
+    }
+
+    @Test func aFailedSaveChangesNothing() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "list.txt"), link = dir.appending(path: "link.txt")
+        try "old".write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: (any Error).self) { try SafeSave.replace(file, backup: true) { try Data("half".utf8).write(to: $0); throw CancellationError() } }
+        #expect(throws: (any Error).self) { try SafeSave.replace(file, backup: false) { _ in } }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "old")
+
+        // A link stays a link, and the file that it names is written.
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        try SafeSave.replace(link, backup: false) { try Data("new".utf8).write(to: $0) }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "new")
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == file.path)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+        #expect(throws: (any Error).self) { try SafeSave.replace(file, backup: false) { try Data("no".utf8).write(to: $0) } }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "new")
+    }
+
+    @Test func goingBackToTheSavedStateCountsAsSaved() {
+        var h = History<Int>()
+        let start = h.version
+        h.add(1); h.add(2)
+        let two = h.version
+        #expect(h.undo() == 2 && h.undo() == 1 && h.undo() == nil && h.version == start)
+        #expect(h.redo() == 1 && h.redo() == 2 && h.version == two && !h.canRedo)
+        _ = h.undo()
+        h.add(3)
+        #expect(h.version != two && !h.canRedo)
+        for i in 0..<1000 { h.add(i) }
+        while h.undo() != nil {}
+        #expect(h.version != start)      // the first steps are forgotten, so this isn't the start
+    }
+}
+
+@Suite struct TextEditingTests {
+    @Test func textIsWrittenAsItWasRead() throws {
+        let files: [Data] = [Data("a\nb\n".utf8), Data("a\r\nb\r\n".utf8), Data("a\rb".utf8), Data([0xEF, 0xBB, 0xBF]) + Data("mark\r\n".utf8), Data("mixed\r\nends\nhere".utf8), Data(),
+                             "Größe\r\n".data(using: .windowsCP1252)!, "wide ✓\n".data(using: .utf16)!, "smile 👩‍👩‍👧 e\u{301}\n".data(using: .utf8)!]
+        for data in files {
+            let (text, style) = TextStyle.read(data)
+            #expect(style.data(text).data == data, "\([UInt8](data.prefix(12))) \(style)")
+        }
+        let (text, style) = TextStyle.read("Größe\r\n".data(using: .windowsCP1252)!)
+        #expect(text == "Größe\n")
+        let (data, same) = style.data(text + "✓\n")
+        #expect(!same && data == Data("Größe\r\n✓\r\n".utf8))
+    }
+
+    @Test func tidyJSONKeepsOrderAndNumbers() throws {
+        let messy = #"{"z":1.50,"a":[1,2,{"b":"x, {y}: \"q\""}],"e":{},"f":[ ],"big":12345678901234567890}"#, tidy = JSONText.tidy(messy)
+        #expect(tidy.hasPrefix("{\n  \"z\": 1.50,\n  \"a\": [\n    1,\n    2,\n    {\n      \"b\": \"x, {y}: \\\"q\\\"\"\n    }\n  ],\n  \"e\": {},\n  \"f\": [],"))
+        #expect(tidy.contains("12345678901234567890") && JSONText.tidy(tidy) == tidy)
+        #expect(try JSONSerialization.jsonObject(with: Data(tidy.utf8)) as? NSDictionary == JSONSerialization.jsonObject(with: Data(messy.utf8)) as? NSDictionary)
+    }
+
+    @MainActor @Test func richTextKeepsItsStyles() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "letter.rtf")
+        let text = NSMutableAttributedString(string: "Hello bold", attributes: [.font: NSFont(name: "Helvetica", size: 12)!])
+        text.addAttribute(.font, value: NSFont(name: "Helvetica-Bold", size: 12)!, range: NSRange(location: 6, length: 4))
+        try text.data(from: NSRange(location: 0, length: 10), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]).write(to: file)
+        let editor = TextFileEditor(try TextFileEditor.load(file, kind: Converter.kind(of: file)), ext: "rtf")
+        #expect(editor.isRich && editor.copyOnly == nil)
+        editor.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 5), with: "Howdy")
+        try editor.output()(file)
+        let back = try NSAttributedString(url: file, options: [:], documentAttributes: nil)
+        #expect(back.string == "Howdy bold" && (back.attribute(.font, at: 7, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.bold) == true)
+    }
+}
+
+@Suite struct TableEditingTests {
+    @MainActor @Test func onlyChangedCellsAreWritten() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let csv = dir.appending(path: "t.csv")
+        try Data("a;b\r\n1;\"x;y\"\r\n2;z".utf8).write(to: csv)
+        let editor = TableEditor(try TableEditor.load(csv), source: csv)
+        #expect(editor.version == 0 && editor.copyOnly == nil)
+        editor.set(.init(row: 2, col: 1), to: "new; one")
+        editor.set(.init(row: 0, col: 0), to: "gone")
+        editor.undo()
+        try editor.output()(csv)
+        #expect(try String(contentsOf: csv, encoding: .utf8) == "a;b\r\n1;\"x;y\"\r\n2;\"new; one\"")
+        editor.set(.init(row: 5, col: 3), to: "far")
+        editor.undo()
+        try editor.output()(csv)
+        #expect(try String(contentsOf: csv, encoding: .utf8) == "a;b\r\n1;\"x;y\"\r\n2;\"new; one\"")
+        editor.restructure { $0.remove(at: 0) }
+        try editor.output()(csv)
+        #expect(try String(contentsOf: csv, encoding: .utf8) == "1;\"x;y\"\r\n2;\"new; one\"")
+
+        #expect(TableEditor.changes(from: [["a", "b"], ["c"]], to: [["a"], ["c", "", "d"], ["e"]]) == [.init(row: 0, col: 1): "", .init(row: 1, col: 2): "d", .init(row: 2, col: 0): "e"])
+    }
+
+    @MainActor @Test func aWorkbookTakesBackWhatWasUndoneAfterSaving() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "b.xlsx")
+        try DataDocs.writeXLSX([(name: "One", rows: [["Name", "N"], ["x", "1"]]), (name: "Two", rows: [["q"]])]).write(to: file)
+        let editor = TableEditor(try TableEditor.load(file), source: file)
+        editor.set(.init(row: 1, col: 0), to: "changed")
+        try SafeSave.replace(file, backup: false, write: try editor.output())
+        editor.saved(over: true)
+        #expect(try Workbook.read(file).sheets.map(\.rows) == [[["Name", "N"], ["changed", "1"]], [["q"]]])
+        editor.undo()
+        editor.choose(1)
+        editor.set(.init(row: 0, col: 1), to: "7")
+        try SafeSave.replace(file, backup: false, write: try editor.output())
+        editor.saved(over: true)
+        #expect(try Workbook.read(file).sheets.map(\.rows) == [[["Name", "N"], ["x", "1"]], [["q", "7"]]])
+    }
+}
+
+@Suite struct PhotoEditingTests {
+    private let size = CGSize(width: 200, height: 100)
+
+    @Test func turningAndMirroringMoveEveryCorner() throws {
+        let picture = quarters()
+        var e = PhotoEdit()
+        #expect(near(rgb(try e.render(picture, full: size), 10, 10), red))
+        e.turnRight()
+        var out = try e.render(picture, full: size)
+        // What was at the bottom left is now at the top left.
+        #expect(out.width == 100 && out.height == 200)
+        #expect(near(rgb(out, 10, 190), red) && near(rgb(out, 10, 10), green) && near(rgb(out, 90, 190), blue) && near(rgb(out, 90, 10), yellow))
+        e.mirror()
+        out = try e.render(picture, full: size)
+        #expect(near(rgb(out, 90, 190), red) && near(rgb(out, 10, 10), yellow))
+        // Right means right, mirrored or not.
+        e.turnRight()
+        out = try e.render(picture, full: size)
+        #expect(out.width == 200 && near(rgb(out, 190, 10), red) && near(rgb(out, 10, 90), yellow))
+        for _ in 0..<3 { e.turnRight() }
+        e.turnLeft(); e.mirror()
+        #expect(e.crop == PhotoEdit.whole)
+        #expect(e == { var n = PhotoEdit(); n.turns = e.turns; return n }() && e.turns == 0)
+    }
+
+    @Test func theCropStaysOnItsPart() throws {
+        var e = PhotoEdit()
+        e.crop = CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)      // yellow
+        for turn in 0..<8 {
+            if turn == 4 { e.mirror() }
+            let out = try e.render(quarters(), full: size)
+            #expect(out.width == (e.turns % 2 == 0 ? 100 : 50) && out.height == (e.turns % 2 == 0 ? 50 : 100))
+            for p in [(2, 2), (out.width - 3, out.height - 3)] { #expect(near(rgb(out, p.0, p.1), yellow), "turn \(turn)") }
+            e.turnRight()
+        }
+        #expect(try e.render(quarters(), full: size, cropped: false).width == 200)
+    }
+
+    @Test func straighteningLeavesNoEmptyCorner() throws {
+        for angle in [-20.0, -3, 7, 20] {
+            var e = PhotoEdit()
+            e.angle = angle
+            let out = try e.render(quarters(), full: size)
+            for (x, y) in [(0, 0), (199, 0), (0, 99), (199, 99)] { #expect(rgb(out, x, y).max()! > 150, "\(angle) \(x) \(y)") }
+        }
+    }
+
+    /// A black box must stay over the same thing, whatever is done to the photo before or after it.
+    @Test func hiddenPartsStayHidden() throws {
+        let small = CGRect(x: 40, y: 20, width: 20, height: 10)
+        let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(gray: 1, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); ctx.fill(small)
+        let secret = ctx.makeImage()!
+        func reds(_ image: CGImage) -> Int {
+            let c = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let p = c.data!.assumingMemoryBound(to: UInt8.self)
+            return (0..<image.width * image.height).filter { Int(p[$0 * 4]) - Int(p[$0 * 4 + 1]) > 60 }.count
+        }
+        for before in [0, 1, 2, 3] {
+            for (angle, mirrored) in [(0.0, false), (9, false), (-14, true)] {
+                var e = PhotoEdit()
+                for _ in 0..<before { e.turnRight() }
+                if mirrored { e.mirror() }
+                e.angle = angle
+                #expect(reds(try e.render(secret, full: size)) > 100)
+                let map = e.geometry(size).map, box = small.insetBy(dx: -3, dy: -3).applying(map)
+                e.marks = [PhotoMark(kind: .cover, points: [box.origin, CGPoint(x: box.maxX, y: box.maxY)], place: map.inverted())]
+                for step in 0..<4 {
+                    if step == 1 { e.turnRight() }
+                    if step == 2 { e.mirror() }
+                    if step == 3 { e.angle = 17; e.light = 1; e.filter = .noir; e.filter = .none }
+                    #expect(reds(try e.render(secret, full: size)) == 0, "before \(before), angle \(angle), step \(step)")
+                }
+            }
+        }
+        // Big squares have the mean of the colours, and nothing of the shape.
+        var e = PhotoEdit()
+        e.marks = [PhotoMark(kind: .blocks, points: [CGPoint(x: 30, y: 10), CGPoint(x: 80, y: 50)])]
+        let out = try e.render(secret, full: size)
+        #expect(rgb(out, 50, 25)[1] > 60 && near(rgb(out, 150, 80), [255, 255, 255]))
+    }
+
+    @Test func colourChangesDoSomething() throws {
+        let plain = quarters()
+        for (name, path) in [("light", \PhotoEdit.light), ("contrast", \.contrast), ("colour", \.colour), ("warmth", \.warmth)] as [(String, WritableKeyPath<PhotoEdit, Double>)] {
+            var e = PhotoEdit()
+            e[keyPath: path] = 0.7
+            let out = try e.render(plain, full: size)
+            #expect(out.width == 200 && !near(rgb(out, 10, 10) + rgb(out, 150, 80) + rgb(out, 10, 80), red + yellow + blue, 3), "\(name)")
+        }
+        var warm = PhotoEdit(), cold = PhotoEdit()
+        warm.warmth = 0.8; cold.warmth = -0.8
+        let a = rgb(try warm.render(plain, full: size), 150, 80), b = rgb(try cold.render(plain, full: size), 150, 80)
+        #expect(a[0] - a[2] > b[0] - b[2])
+        for filter in PhotoEdit.Filter.allCases {
+            var e = PhotoEdit()
+            e.filter = filter
+            #expect(try e.render(plain, full: size).height == 100, "\(filter)")
+        }
+    }
+
+    @MainActor @Test func aPhotoKeepsItsDateButNotTheOldPreview() async throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "p.jpg")
+        let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, Sample.picture(800, 600), [kCGImagePropertyOrientation: 6, kCGImageDestinationEmbedThumbnail: true,
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2024:05:06 07:08:09"], kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Camera"]] as [CFString: Any] as CFDictionary)
+        #expect(CGImageDestinationFinalize(dest))
+
+        let editor = PhotoEditor(try PhotoEditor.load(file), source: file)
+        #expect(editor.size == CGSize(width: 600, height: 800) && editor.copyOnly == nil && editor.ext == "jpg")
+        editor.change { $0.crop = CGRect(x: 0, y: 0, width: 0.5, height: 0.5) }
+        editor.add(editor.newMark(.box, at: .zero))      // a click without a drag draws nothing
+        #expect(editor.canUndo && editor.edit.marks.isEmpty)
+        try editor.output()(file)
+        let src = CGImageSourceCreateWithURL(file as CFURL, nil)!, p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as! [CFString: Any]
+        #expect(p[kCGImagePropertyPixelWidth] as? Int == 300 && p[kCGImagePropertyPixelHeight] as? Int == 400 && (p[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
+        #expect((p[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String == "2024:05:06 07:08:09")
+        #expect((p[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String == "Camera")
+        #expect(CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageIfAbsent: false] as CFDictionary) == nil)
+    }
+}
+
+@MainActor @Suite struct PDFEditingTests {
+    @Test func blackedOutWordsAreGone() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        for rotation in [0, 90, 180, 270] {
+            let file = dir.appending(path: "r\(rotation).pdf")
+            try TextDocs.pdf(NSAttributedString(string: "Top secret words\n\u{0C}Open page", attributes: [.font: NSFont.systemFont(ofSize: 30)]), to: file)
+            let raw = try #require(PDFDocument(url: file)), first = try #require(raw.page(at: 0))
+            first.rotation = rotation
+            if raw.pageCount == 1 { raw.insert(try #require(first.copy() as? PDFPage), at: 1) }
+            #expect(raw.write(to: file))
+
+            let editor = PDFEditor(try PDFEditor.load(file), ext: "pdf"), page = editor.rows[0].page
+            let words = try #require(editor.doc.findString("secret", withOptions: .caseInsensitive).first { $0.pages.first === page }), box = words.bounds(for: page)
+            editor.add(BlackOut.box(box.insetBy(dx: -2, dy: -2)), to: page)
+            #expect(editor.canUndo && editor.version != 0)
+            try editor.output()(file)
+
+            let saved = try #require(PDFDocument(url: file)), new = try #require(saved.page(at: 0))
+            #expect(saved.pageCount == raw.pageCount && (new.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(rotation)")
+            #expect(new.annotations.isEmpty && saved.page(at: 1)?.string?.isEmpty == false)
+            // As large as before, and black where the word was.
+            let seen = first.transform(for: .cropBox), size = first.bounds(for: .cropBox).applying(seen).size
+            #expect(abs(new.bounds(for: .cropBox).width - size.width) < 1 && abs(new.bounds(for: .cropBox).height - size.height) < 1, "\(rotation): \(new.bounds(for: .cropBox)) \(size)")
+            let shot = try BlackOut.picture(of: new), k = CGFloat(shot.width) / size.width, there = box.applying(seen)
+            #expect(rgb(shot, Int(there.midX * k), Int(there.midY * k)) == [0, 0, 0], "\(rotation)")
+            #expect(rgb(shot, shot.width - 4, 4) == [255, 255, 255])
+        }
+    }
+
+    @Test func pagesMoveTurnAndComeBack() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let doc = PDFDocument()
+        for i in 0..<3 { doc.insert(PDFPage(image: NSImage(cgImage: Sample.picture(100 + i * 10, 50), size: NSSize(width: 100 + i * 10, height: 50)))!, at: i) }
+        let editor = PDFEditor(doc, ext: "pdf"), start = editor.version
+        func widths() -> [Int] { editor.rows.map { Int($0.page.bounds(for: .mediaBox).width.rounded()) } }
+        editor.move(IndexSet(integer: 0), 3)
+        #expect(widths() == [110, 120, 100])
+        editor.selected = [editor.rows[1].id]
+        editor.turn(90)
+        #expect(editor.rows[1].page.rotation == 90)
+        editor.delete()
+        #expect(widths() == [110, 100])
+        editor.undo(); editor.undo()
+        #expect(widths() == [110, 120, 100] && editor.rows[1].page.rotation == 0)
+        editor.undo()
+        #expect(widths() == [100, 110, 120] && editor.version == start && !editor.canUndo)
+        editor.redo()
+        let file = dir.appending(path: "o.pdf")
+        try editor.output()(file)
+        #expect(PDFDocument(url: file)?.page(at: 2).map { Int($0.bounds(for: .mediaBox).width.rounded()) } == 100)
+        editor.selected = Set(editor.rows.map(\.id))
+        editor.delete()
+        #expect(editor.rows.count == 3)      // one has to stay
+    }
+
+    @Test func marksAreStillThereAfterSaving() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "m.pdf")
+        try Sample.pdf(file)
+        let editor = PDFEditor(try PDFEditor.load(file), ext: "pdf"), page = editor.rows[0].page
+        editor.add(PDFEditor.ink([[CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 160)]], colour: .red, width: 6), to: page)
+        editor.words = "Note"; editor.tool = .text
+        editor.click(at: CGPoint(x: 100, y: 300), on: page)
+        editor.signature = [[CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.9, y: 0.9)]]; editor.tool = .sign
+        editor.click(at: CGPoint(x: 300, y: 300), on: page)
+        try editor.output()(file)
+        let new = try #require(PDFDocument(url: file)?.page(at: 0)), shot = try BlackOut.picture(of: new), k = CGFloat(shot.width) / new.bounds(for: .cropBox).width
+        #expect(new.annotations.count == 3 && new.string?.contains("Hello page") == true)
+        let ink = rgb(shot, Int(150 * k), Int(130 * k))
+        #expect(ink[0] > 180 && ink[1] < 120, "\(ink)")
+        editor.erase(at: CGPoint(x: 150, y: 130), on: page)
+        #expect(page.annotations.count == 2)
+    }
+}
+
+@Suite struct MediaEditingTests {
+    private func movie(in dir: URL) throws -> URL {
+        let gif = dir.appending(path: "clip.gif"), wav = dir.appending(path: "t.wav"), out = dir.appending(path: "Movie.mp4")
+        try Sample.gif(gif, frames: 30)
+        try Sample.wav(wav)
+        let video = AVURLAsset(url: try Converter.convert(gif, to: "mp4")[0]), sound = AVURLAsset(url: wav), mix = AVMutableComposition()
+        let range = CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600))
+        for (asset, type) in [(video, AVMediaType.video), (sound, .audio)] {
+            try mix.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)!.insertTimeRange(range, of: asset.tracks(withMediaType: type)[0], at: .zero)
+        }
+        try MediaDocs.export(mix, name: "test", preset: AVAssetExportPresetHighestQuality, type: .mp4, to: out)
+        return out
+    }
+
+    @Test func cutsAreAsLongAsAsked() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let mp4 = try movie(in: dir), mkv = try Converter.convert(mp4, to: "mkv")[0]
+        func check(_ input: URL, _ ext: String, _ edit: MediaEdit, _ length: Double, sound: Bool = true) throws {
+            let out = dir.appending(path: "out-\(UUID().uuidString).\(ext)")
+            try edit.write(input, isVideo: !["mp3", "m4a", "wav"].contains(ext), to: out)
+            let info = try FFmpeg.info(out)
+            #expect(abs((info.seconds ?? 0) - length) < 0.35, "\(ext) \(edit): \(info)")
+            #expect((info.audio != nil) == sound, "\(ext) \(edit): \(info)")
+        }
+        for (input, ext) in [(mp4, "mp4"), (mp4, "mov"), (mkv, "mkv"), (mkv, "webm")] {
+            try check(input, ext, MediaEdit(start: 0.5, end: 1.5), 1)
+            try check(input, ext, MediaEdit(start: 0, end: 2, speed: 2), 1)
+            try check(input, ext, MediaEdit(start: 0, end: 1, speed: 0.25), 4)
+            try check(input, ext, MediaEdit(start: 0, end: 1.2, muted: true), 1.2, sound: false)
+        }
+        let wav = dir.appending(path: "t.wav")
+        for ext in ["wav", "mp3", "m4a"] { try check(wav, ext, MediaEdit(start: 0.5, end: 1.5, speed: 0.5), 2) }
+        let frame = try Media.frame(mkv, at: 1)
+        #expect(frame.lastPathComponent.hasSuffix("(frame).png") && ImageTools.picturesAreReadable(frame))
+    }
+
+    @Test func aFileThatMacOSCannotPlayIsMadePlayable() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let mp4 = try movie(in: dir)
+        for target in ["mkv", "webm", "avi", "ogg"] {
+            let other = try Converter.convert(mp4, to: target)[0], made = try Media.playable(other, in: dir)
+            #expect(AVURLAsset(url: made).isPlayable, "\(target)")
+            let loaded = try MediaEditor.load(other, isVideo: target != "ogg", work: dir)
+            #expect(abs(loaded.seconds - 2) < 0.4, "\(target): \(loaded.seconds)")
+        }
+    }
+
+    @Test func aHalfSpeedHasTwoSteps() {
+        #expect(MediaEdit(end: 1, speed: 0.25).paced(["-vf", "scale=2:2"]) == ["-vf", "setpts=(PTS-STARTPTS)/0.25,scale=2:2", "-af", "atempo=0.5,atempo=0.5"])
+        #expect(MediaEdit(end: 1, speed: 4, muted: true).paced(["-c:v", "x"]) == ["-c:v", "x", "-vf", "setpts=(PTS-STARTPTS)/4.0", "-an"])
+        #expect(MediaEditor.clock(3_661.25) == "1:01:01.3" && MediaEditor.clock(59.96) == "1:00.0")
+    }
+}
+
+extension ImageTools {
+    static func picturesAreReadable(_ url: URL) -> Bool { (try? picture(url)) != nil }
+}
+
+@MainActor @Suite(.serialized) struct FileWindowTests {
+    @Test func everyKindHasAPreview() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let work = dir.appending(path: "work"), png = try Converter.write(Sample.picture(), type: .png, to: dir.appending(path: "p.png")), stl = dir.appending(path: "m.stl")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try Sample.stl(stl)
+        let csv = dir.appending(path: "t.csv"), md = dir.appending(path: "n.md"), odd = dir.appending(path: "x.weird"), swift = dir.appending(path: "code.swift")
+        try "a,b\n1,2\n".write(to: csv, atomically: true, encoding: .utf8)
+        try "# Title\n\ntext".write(to: md, atomically: true, encoding: .utf8)
+        try "let a = 1\n".write(to: swift, atomically: true, encoding: .utf8)
+        try Data([0, 1, 2, 255, 254, 65, 66]).write(to: odd)
+        let before = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        func show(_ url: URL) throws -> FilePreview { try FilePreview.make(url, work: work).preview }
+        for url in [png, stl, csv] { guard case .look(let shown) = try show(url) else { Issue.record("\(url)"); continue }; #expect(shown == url) }
+        guard case .text(let title) = try show(md), case .text(let code) = try show(swift), case .text(let bytes) = try show(odd) else { Issue.record("not text"); return }
+        #expect(title.string.contains("Title") && !title.string.contains("#") && code.string == "let a = 1\n")
+        #expect(bytes.string.hasPrefix("00000000  00 01 02 ff fe 41 42") && bytes.string.hasSuffix("AB"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == before)      // nothing is put beside the file
+
+        for (file, target) in [(png, "qoi"), (stl, "3mf"), (stl, "glb"), (csv, "tsv"), (csv, "ods"), (md, "epub"), (md, "odt")] where Converter.targets(for: file).contains(target) {
+            let made = try Converter.convert(file, to: target)[0]
+            _ = try show(made)
+            #expect(!FilePreview.facts(made).isEmpty)
+        }
+        var zip = ZipWriter()
+        zip.add("a/b.txt", "hi")
+        let pack = dir.appending(path: "z.zip")
+        try zip.finish().write(to: pack)
+        guard case .list(let items) = try show(pack) else { Issue.record("no list"); return }
+        #expect(items.contains { $0.path == "a/b.txt" })
+    }
+
+    @Test func aTextIsOpenedChangedAndSaved() async throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "note.txt"), desk = FileDesk.shared
+        try "one\r\n".write(to: file, atomically: true, encoding: .utf8)
+        desk.open([file], as: .view)
+        try await wait("preview") { desk.preview != nil || desk.problem != nil }
+        #expect(desk.problem == nil && desk.recents.first == file.standardizedFileURL)
+        desk.choose(.edit)
+        try await wait("editor") { desk.editor != nil || desk.problem != nil }
+        let editor = try #require(desk.editor as? TextFileEditor)
+        #expect(!desk.changed && UpdateCheck.unfinished?.contains("editing") != true)
+        editor.textView.insertText("two ", replacementRange: NSRange(location: 0, length: 0))
+        #expect(desk.changed && UpdateCheck.unfinished?.contains("editing") == true)
+        var worked: Bool?
+        desk.save(copy: true) { worked = $0 }
+        try await wait("copy") { worked != nil }
+        #expect(worked == true && (try? String(contentsOf: dir.appending(path: "note (edited).txt"), encoding: .utf8)) == "two one\r\n")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "one\r\n")
+
+        desk.choose(.convert)
+        #expect(desk.targets.contains("pdf") && desk.targets.contains("html"))
+        desk.convert(to: "html")
+        try await wait("converted") { desk.converting == nil }
+        #expect(desk.failures.isEmpty && desk.results.first?.pathExtension == "html")
+        for item in desk.items { desk.close(item) }
+        #expect(desk.items.isEmpty && desk.current == nil && desk.editor == nil)
+        desk.forgetRecents()
+    }
+}

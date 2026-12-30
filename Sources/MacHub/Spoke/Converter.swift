@@ -519,8 +519,19 @@ enum Converter {
         uniqueURL(dir: (original ?? given).deletingLastPathComponent(), base: name + " (converted)", ext: "")
     }
 
+    /// A name can have 255 bytes. A longer one loses the end of its first part, and keeps what was added, such as " (converted)".
+    static func fitting(_ base: String, _ ext: String) -> String {
+        let room = 250 - ext.utf8.count      // for the dot and a number
+        guard base.utf8.count > room else { return base }
+        let added = base.range(of: " (", options: .backwards).map { String(base[$0.lowerBound...]) }.flatMap { $0.utf8.count < 60 ? $0 : nil } ?? ""
+        var name = base.dropLast(added.count)
+        while !name.isEmpty, name.utf8.count + added.utf8.count > room { name.removeLast() }
+        return String(name) + added
+    }
+
     static func uniqueURL(dir: URL, base: String, ext: String) -> URL {
         let fm = FileManager.default
+        let base = fitting(base, ext)
         func make(_ b: String) -> URL { ext.isEmpty ? dir.appendingPathComponent(b) : dir.appendingPathComponent(b).appendingPathExtension(ext) }
         var url = make(base)
         var n = 2

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 @testable import MacHub
 
 /// Real files of every kind, made here, so that nothing has to be stored with the tests.
-private enum Sample {
+enum Sample {
     static func picture(_ w: Int = 120, _ h: Int = 80, shift: Int = 0) -> CGImage {
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))

@@ -119,7 +119,8 @@ enum Archives {
     static func pages(in folder: URL) -> [URL] {
         let kinds: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "bmp", "tif", "tiff", "jxl"]
         let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?.compactMap { $0 as? URL } ?? []
-        return all.filter { kinds.contains($0.pathExtension.lowercased()) && !$0.path.contains("__MACOSX") }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        // A link in a comic could name any picture on this Mac.
+        return all.filter { kinds.contains($0.pathExtension.lowercased()) && !$0.path.contains("__MACOSX") && (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     static func convertComic(_ input: URL, _ target: String) throws -> URL {

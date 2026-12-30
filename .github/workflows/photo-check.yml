@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - run: swift build
+      - run: swift build --build-tests
       - name: Photos
         run: |
           mkdir -p out && cd out
@@ -62,20 +62,3 @@ jobs:
           name: photos
           path: out
 
-  formats:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - run: swift .github/probe/formats.swift
-      - run: afconvert -hf || true
-      - run: |
-          /usr/bin/tar --version
-          mkdir t && echo hi > t/a.txt
-          for f in 7z zip tar.gz tar.xz tar.zst tar.bz2 iso cpio; do /usr/bin/tar -a -cf "x.$f" t && /usr/bin/tar -tf "x.$f" >/dev/null && echo "tar $f ok" || echo "tar $f no"; done
-          textutil -help 2>&1 | grep -i 'txt\|fmt' || true
-          ls /usr/bin | grep -i 'zstd\|xz\|brotli\|sips\|qlmanage\|hdiutil\|avconvert\|tiffutil' || true

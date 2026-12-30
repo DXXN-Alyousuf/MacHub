@@ -81,7 +81,7 @@ enum SafeSave {
         var kept: NSURL?
         if backup {
             let ending = file.pathExtension.isEmpty ? "" : "." + file.pathExtension
-            let old = dir.appendingPathComponent(file.deletingPathExtension().lastPathComponent + " (before editing)" + ending)
+            let old = dir.appendingPathComponent(Converter.fitting(file.deletingPathExtension().lastPathComponent + " (before editing)", file.pathExtension) + ending)
             try fm.copyItem(at: file, to: old)
             do { try fm.trashItem(at: old, resultingItemURL: &kept) } catch {
                 throw Converter.Failure(message: "The version before can't be put in the Trash here, so nothing was changed. Use Save a Copy")
