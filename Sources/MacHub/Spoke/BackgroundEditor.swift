@@ -18,6 +18,8 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     private(set) var status: String?
     private(set) var subjects: [Int] = []
     private(set) var chosen = IndexSet()
+    /// The subjects that `mask` shows. It follows `chosen` a moment later.
+    private var masked = IndexSet()
     private(set) var strokes: [Stroke] = []
     private(set) var undone: [Stroke] = []
     /// Brush strokes that are in no saved, copied or dragged-out picture yet.
@@ -43,7 +45,10 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     @ObservationIgnored private var mask: CGImage?
     @ObservationIgnored private var paper: CGContext?
     @ObservationIgnored private var stroke: Stroke?
-    @ObservationIgnored private var painting = false, paintAgain = false
+    @ObservationIgnored private var painting = false
+    @ObservationIgnored private var paintAgain = false
+    /// Goes up with every change by the brush.
+    @ObservationIgnored private var edits = 0
     /// Goes up with every picture, so that late results for the one before are dropped.
     @ObservationIgnored private var visit = 0
     @ObservationIgnored private let queue = DispatchQueue(label: "local.machub.background-editor", qos: .userInitiated)
@@ -70,6 +75,9 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
         return w
     }
 
+    /// Nothing is being worked on, and the mask is the one that was asked for.
+    var ready: Bool { status == nil && masked == chosen }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool { mayDiscard() }
 
     func windowWillClose(_ notification: Notification) {
@@ -83,7 +91,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     }
 
     /// Asks first when brush strokes would be lost.
-    private func mayDiscard() -> Bool {
+    func mayDiscard() -> Bool {
         guard touched else { return true }
         let alert = NSAlert()
         alert.messageText = "Discard your brush strokes?"
@@ -111,6 +119,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
             self.mask = mask
             subjects = Array(cutout.subjects)
             chosen = cutout.subjects
+            masked = chosen
             tool = subjects.isEmpty ? .keep : .select
             redraw()
         }
@@ -129,7 +138,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     private func reset() {
         visit += 1
         (file, small, cutout, mask, paper, shown, behind, status, stroke) = (nil, nil, nil, nil, nil, nil, nil, nil, nil)
-        (subjects, chosen, strokes, undone) = ([], [], [], [])
+        (subjects, chosen, masked, strokes, undone) = ([], [], [], [], [])
         (touched, painting, paintAgain) = (false, false, false)
         revision += 1
     }
@@ -161,8 +170,10 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
         if chosen.contains(subject) { chosen.remove(subject) } else { chosen.insert(subject) }
         let wanted = chosen
         run { try cutout.mask(of: wanted) } then: { [self] result in
-            guard let result, wanted == chosen else { return }
+            guard wanted == chosen else { return }      // clicked again since
+            guard let result else { chosen = masked; revision += 1; return }
             mask = result
+            masked = wanted
             redraw()
         }
     }
@@ -195,6 +206,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
         strokes.append(done)
         undone = []
         touched = true
+        edits += 1
         refreshBackdrop()
     }
 
@@ -208,6 +220,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
         guard let last = strokes.popLast() else { return }
         undone.append(last)
         touched = !strokes.isEmpty
+        edits += 1
         redraw()
     }
 
@@ -215,13 +228,14 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
         guard let next = undone.popLast() else { return }
         strokes.append(next)
         touched = true
+        edits += 1
         redraw()
     }
 
-    /// Draws the mask on the screen again from the chosen subjects and every stroke.
+    /// Draws the mask on the screen again from the chosen subjects and every stroke, the one being painted too.
     private func redraw() {
         guard let cutout, let small, let mask else { return }
-        paper = try? cutout.touchedUp(mask, strokes, width: small.width, height: small.height)
+        paper = try? cutout.touchedUp(mask, strokes + (stroke.map { [$0] } ?? []), width: small.width, height: small.height)
         shown = paper?.makeImage()
         revision += 1
         refreshBackdrop()
@@ -236,7 +250,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     }
 
     func chooseOther() {
-        guard let url = Self.askForPicture() else { return }
+        guard let url = Self.askForPicture() else { revision += 1; return }      // the control goes back to what it was
         run("Opening…") { try ImageTools.picture(url) } then: { [self] picture in
             guard let picture else { return }
             other = picture
@@ -273,7 +287,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
 
     /// Everything that the finished picture needs, so it can be drawn while the window goes on or closes.
     struct Output {
-        let cutout: Cutout, mask: CGImage, strokes: [Stroke], backdrop: Backdrop, file: URL
+        let cutout: Cutout, mask: CGImage, strokes: [Stroke], backdrop: Backdrop, file: URL, edits: Int
         var clear: Bool { backdrop.isClear }
         var uti: String { BackgroundRemoval.format(clear: clear).uti }
         var name: String {
@@ -289,11 +303,11 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
 
     var output: Output? {
         guard let cutout, let mask, let file else { return nil }
-        return Output(cutout: cutout, mask: mask, strokes: strokes, backdrop: backdrop, file: file)
+        return Output(cutout: cutout, mask: mask, strokes: strokes, backdrop: backdrop, file: file, edits: edits)
     }
 
     func save() {
-        guard let output, status == nil else { return }
+        guard let output, ready else { return }
         run("Saving…") {
             let url = try BackgroundRemoval.save(try output.image(), clear: output.clear, beside: output.file)
             Toast.show("Saved \(url.lastPathComponent)")      // here, so that it also comes when the window has been closed
@@ -301,7 +315,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     }
 
     func copy() {
-        guard let output, status == nil else { return }
+        guard let output, ready else { return }
         run("Copying…") {
             guard let png = NSBitmapImageRep(cgImage: try output.image()).representation(using: .png, properties: [:]) else { throw Cutout.failure }
             return png
@@ -316,7 +330,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
 
     /// Strokes made while it was being saved still count as new.
     func delivered(_ output: Output) {
-        if output.cutout === cutout, output.strokes.count == strokes.count { touched = false }
+        if output.cutout === cutout, output.edits == edits { touched = false }
     }
 }
 
@@ -365,6 +379,7 @@ final class BackgroundCanvas: NSView, NSDraggingSource {
     init(_ editor: BackgroundEditor) {
         self.editor = editor
         super.init(frame: .zero)
+        clipsToBounds = true      // zoomed in, the picture is larger than the canvas
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("Cut-out")
@@ -538,7 +553,7 @@ final class BackgroundCanvas: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
 
     private func dragOut(_ event: NSEvent, at p: CGPoint) {
-        guard editor.status == nil, let output = editor.output, let small, let shown = editor.shown else { return }
+        guard editor.ready, let output = editor.output, let small, let shown = editor.shown else { return }
         let scale = 180 / CGFloat(max(small.width, small.height)), behind = editor.behind
         let size = NSSize(width: CGFloat(small.width) * scale, height: CGFloat(small.height) * scale)
         let picture = NSImage(size: size, flipped: false) { rect in
@@ -697,7 +712,7 @@ struct BackgroundEditorView: View {
                 Button { editor.copy() } label: { Text("Copy").frame(maxWidth: .infinity) }.keyboardShortcut("c")
                 Button { editor.save() } label: { Text("Save").frame(maxWidth: .infinity) }.keyboardShortcut("s").buttonStyle(.borderedProminent)
             }
-            .controlSize(.large).disabled(editor.status != nil)
+            .controlSize(.large).disabled(!editor.ready)
             hint("Save puts a new file beside the original, which stays as it is.")
         }
     }

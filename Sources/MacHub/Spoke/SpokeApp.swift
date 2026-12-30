@@ -70,6 +70,10 @@ import AppKit
         UpdateCheck.shared.start()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        BackgroundEditor.shared.mayDiscard() ? .terminateNow : .terminateCancel
+    }
+
     func registerFinderHotKey() {
         if let id = finderHotKeyID { HotKeyCenter.shared.unregister(id); finderHotKeyID = nil }
         guard let spec = ConfigStore.shared.config.finderHotkey, let code = spec.keyCode else { return }

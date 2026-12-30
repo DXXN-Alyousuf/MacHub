@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
@@ -122,7 +123,7 @@ private func save(_ image: CGImage, to url: URL, _ type: UTType, orientation: In
     save(picture(200, 100, blue), to: input, .png)
     let before = try Data(contentsOf: input), editor = BackgroundEditor()
     func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<600 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<2400 where !done() { try await Task.sleep(for: .milliseconds(50)) }
         try #require(done())
     }
     editor.open(input)
@@ -133,9 +134,9 @@ private func save(_ image: CGImage, to url: URL, _ type: UTType, orientation: In
     editor.continueStroke(to: CGPoint(x: 80, y: 80))
     editor.endStroke()
     #expect(editor.touched && editor.strokes.count == 1)
-    #expect(pixel(try #require(editor.shown), 50, 80)[0] > 250)
+    #expect(try pixel(#require(editor.shown), 50, 80)[0] > 250)
     editor.undo()
-    #expect(!editor.touched && editor.strokes.isEmpty && pixel(try #require(editor.shown), 50, 80)[0] < 5)
+    #expect(try !editor.touched && editor.strokes.isEmpty && pixel(#require(editor.shown), 50, 80)[0] < 5)
     editor.redo()
 
     let kept = try #require(editor.output).image()

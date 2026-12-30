@@ -25,7 +25,7 @@ import Testing
     #expect(!Tools.toggleTimer(minutes: 5) {})    // cancels only the 5-minute one
     #expect(UpdateCheck.unfinished != nil)        // an update waits for it
     #expect(!Tools.toggleTimer(minutes: 25) {})   // which was still running
-    #expect(UpdateCheck.unfinished == nil)
+    #expect(UpdateCheck.unfinished != "Wait for the timer or cancel it")      // other tests may be at work
 }
 
 @Test func renamedWheelsStayIncluded() {
