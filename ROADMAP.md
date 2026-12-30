@@ -27,6 +27,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] **Many more formats.** The converter now has its own tools inside the app, which make the download bigger:
   - WebP, MP3, OGG, Opus, WMA, AC3, MKV, WebM, AVI, WMV, MPG and more, to read and to write
   - e-books (EPUB, FB2), comics (CBZ, CBR), fonts, YAML, TOML, OpenDocument, old Excel files, 3MF and GLB models, 7z and more archives
+  - SVG to STL: a drawing becomes a plate 3 mm thick, ready for a 3D printer
 - [x] **Open a wheel the way you like.** A wheel can have any number of key combinations to hold while you drag. ⇧ and a drag goes straight to Convert. ⌘⇧ tapped together opens the wheel without a drag; other keys can be chosen in Settings
 - [x] **Background Editor.** A window that shows the cut-out before you save it. It is on the Tools and Images wheels:
   - choose which people or things stay when there are several

@@ -349,6 +349,9 @@ final class FileDesk: NSObject, NSWindowDelegate {
             : together ? "These files have no format in common. Turn off “All files” to convert one of them." : "Mac Hub can't convert this kind of file."
     }
 
+    /// A drawing among the files can become a model.
+    var makesSolids: Bool { targets.contains("stl") && convertible.contains { Converter.kind(of: $0) == .svg } }
+
     func convert(to target: String) {
         let urls = convertible
         guard converting == nil, !urls.isEmpty else { return }

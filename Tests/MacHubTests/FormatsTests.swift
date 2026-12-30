@@ -276,6 +276,67 @@ private func everyTarget(_ file: URL, skip: Set<String> = [], again: (URL, Strin
         }
     }
 
+    /// Every edge has one neighbour that runs the other way: a printer needs a surface without gaps.
+    private func isClosed(_ m: Mesh) -> Bool {
+        var open: [SIMD2<Int32>: Int] = [:]
+        for t in m.triangles {
+            for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] where a != b { open[SIMD2(a, b), default: 0] += 1; open[SIMD2(b, a), default: 0] -= 1 }
+        }
+        return !m.triangles.isEmpty && open.values.allSatisfy { $0 == 0 }
+    }
+
+    /// Size, and how much it holds.
+    private func measure(_ m: Mesh) -> (size: SIMD3<Float>, volume: Float) {
+        var low = m.points[0], high = low, volume: Float = 0
+        for p in m.points { low = pointwiseMin(low, p); high = pointwiseMax(high, p) }
+        for t in m.triangles {
+            let a = m.points[Int(t.x)], b = m.points[Int(t.y)], c = m.points[Int(t.z)]
+            let x = a.x * (b.y * c.z - b.z * c.y), y = a.y * (b.z * c.x - b.x * c.z), z = a.z * (b.x * c.y - b.y * c.x)
+            volume += (x + y + z) / 6
+        }
+        return (high - low, volume)
+    }
+
+    @Test func drawingsBecomeSolid() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func solid(_ name: String, _ size: String, _ inside: String) throws -> Mesh {
+            let svg = dir.appending(path: name + ".svg")
+            try "<svg xmlns=\"http://www.w3.org/2000/svg\" \(size)>\(inside)</svg>".write(to: svg, atomically: true, encoding: .utf8)
+            return try Mesh.read(try Converter.convert(svg, to: "stl")[0])
+        }
+        func near(_ a: Float, _ b: Float, _ off: Float = 0.1) -> Bool { abs(a - b) < off }
+
+        // The size that the file says, and a hole that stays one.
+        let frame = try solid("frame", "width=\"40mm\" height=\"20mm\" viewBox=\"0 0 40 20\"", "<path fill-rule=\"evenodd\" d=\"M0 0H20V20H0ZM5 5V15H15V5Z\"/>"), f = measure(frame)
+        #expect(isClosed(frame) && near(f.size.x, 20) && near(f.size.y, 20) && near(f.size.z, 3) && near(f.volume, 900, 10), "\(f)")
+
+        // No size: 100 mm. The white behind it is no part of it, and what is up stays up.
+        let sign = try solid("sign", "viewBox=\"0 0 100 100\"", "<rect width=\"100\" height=\"100\" fill=\"#fff\"/><path d=\"M20 20H30V70H70V80H20Z\" fill=\"#06c\"/>"), s = measure(sign)
+        #expect(isClosed(sign) && near(max(s.size.x, s.size.y), 100) && near(s.size.x * 1.2, s.size.y, 0.3) && near(s.volume, 8333, 60), "\(s)")
+        #expect(sign.points.filter { $0.y > 90 }.allSatisfy { $0.x < 20 } && sign.points.contains { $0.y < 10 && $0.x > 80 })
+
+        // Lines have a width, and shapes on top of each other are one.
+        let lines = try solid("lines", "viewBox=\"0 0 24 24\"", "<g fill=\"none\" stroke=\"#000\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12H21\"/></g>")
+        #expect(isClosed(lines) && near(measure(lines).size.x, 100))
+
+        #expect(throws: (any Error).self) { try solid("empty", "viewBox=\"0 0 9 9\"", "") }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix("stl") }.count == 3)
+    }
+
+    /// Noise has every kind of corner, holes in holes and parts that touch.
+    @Test func everySolidIsClosed() throws {
+        var seed: UInt64 = 7
+        func next(_ n: Int) -> Int { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Int(seed >> 33) % n }
+        for round in 0..<60 {
+            let w = 1 + next(30), h = 1 + next(30), hard = round % 2 == 0
+            let ink = (0..<w * h).map { _ in UInt8(hard ? next(2) * 255 : next(256)) }
+            guard ink.contains(where: { $0 > 127 }), w * h > 20 else { continue }
+            let made = try Solid.mesh(ink: ink, width: w, height: h, level: 127.5, thickness: 3) { 100 / max($0.x, $0.y) }, m = try #require(made)
+            #expect(isClosed(m) && measure(m).volume > 0, "\(round): \(w) × \(h)")
+        }
+    }
+
     /// Nothing is overwritten, and an OBJ finds its colours.
     @Test func aSecondOneGetsAnotherName() throws {
         let dir = try folder()

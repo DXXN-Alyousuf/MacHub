@@ -161,7 +161,7 @@ enum Converter {
     static func targets(for kind: Kind, ext: String = "") -> [String] {
         switch kind {
         case .image: return ["png", "jpeg", "heic", "webp", "pdf", "tiff", "gif", "avif", "bmp", "svg", "txt", "ico", "icns", "jp2", "jxl", "tga", "psd", "exr", "ppm", "qoi", "pcx"].filter { ["pdf", "svg", "txt"].contains($0) || canWrite($0) }
-        case .svg: return ["png", "jpeg", "pdf", "webp", "heic", "tiff", "gif", "bmp", "avif", "ico", "icns", "jp2", "tga", "psd"].filter { $0 == "pdf" || canWrite($0) }
+        case .svg: return ["png", "jpeg", "pdf", "stl", "webp", "heic", "tiff", "gif", "bmp", "avif", "ico", "icns", "jp2", "tga", "psd"].filter { ["pdf", "stl"].contains($0) || canWrite($0) }
         case .pdf: return ["png", "jpeg", "docx", "txt", "tiff", "heic", "webp", "rtf", "html", "md", "epub", "gif", "bmp"]
         case .richText: return ["pdf", "docx", "rtf", "txt", "html", "md", "odt", "epub", "doc", "rtfd", "webarchive", "png"]
         case .plainText: return ["pdf", "docx", "rtf", "html", "md", "odt", "epub", "doc", "rtfd"]
@@ -257,7 +257,9 @@ enum Converter {
                 return [try imageToImage(picture, target)]
             }
         case .svg:
-            guard let img = NSImage(data: try svgData(input)) else { throw Failure(message: "Can't read SVG \(name)") }
+            let data = try svgData(input)
+            guard let img = NSImage(data: data) else { throw Failure(message: "Can't read SVG \(name)") }
+            if target == "stl" { return [try svgToSTL(img, data, input)] }
             let cg = try rasterize(img, opaque: target == "jpeg")
             if target == "pdf" { return [try cgToPDF(cg, input)] }
             if target == "ico" || target == "icns" {
@@ -461,11 +463,11 @@ enum Converter {
         return out
     }
 
-    private static func rasterize(_ img: NSImage, opaque: Bool) throws -> CGImage {
+    private static func rasterize(_ img: NSImage, opaque: Bool, longest side: CGFloat? = nil) throws -> CGImage {
         var size = img.size
         let longest = max(size.width, size.height)
         guard size.width > 0, size.height > 0, longest.isFinite else { throw Failure(message: "The picture has no size") }
-        let k = longest < 1024 ? 1024 / longest : min(1, 12_000 / longest)
+        let k = side.map { $0 / longest } ?? (longest < 1024 ? 1024 / longest : min(1, 12_000 / longest))
         size = NSSize(width: max(1, size.width * k), height: max(1, size.height * k))
         guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -482,6 +484,24 @@ enum Converter {
         NSGraphicsContext.restoreGraphicsState()
         guard let cg = ctx.makeImage() else { throw Failure(message: "Couldn't render image") }
         return cg
+    }
+
+    /// How thick a drawing becomes in 3D, and how long its longer side if the file doesn't say, in millimetres.
+    static let solidThickness = 3.0, solidSide = 100.0
+
+    /// A drawing as a plate, for 3D printing.
+    private static func svgToSTL(_ img: NSImage, _ data: Data, _ input: URL) throws -> URL {
+        let cg = try rasterize(img, opaque: false, longest: 2048), w = cg.width, h = cg.height, row = cg.bytesPerRow
+        guard let raw = cg.dataProvider?.data as Data?, raw.count >= row * (h - 1) + w * 4 else { throw Failure(message: "Couldn't render image") }
+        let rgba = raw.withUnsafeBytes { raw in (0..<h).flatMap { raw[$0 * row..<$0 * row + w * 4] } }
+        let (ink, level) = Solid.ink(rgba, w, h), size = Solid.size(svg: data)
+        let mesh = try Solid.mesh(ink: ink, width: w, height: h, level: level, thickness: solidThickness) { drawn in
+            size.x > 0 ? size.x / Double(w) : size.y > 0 ? size.y / Double(h) : solidSide / max(drawn.x, drawn.y)
+        }
+        guard let mesh else { throw Failure(message: "\(input.lastPathComponent) has too many details for a 3D model") }
+        let out = outputURL(for: input, ext: "stl")
+        try mesh.data(as: "stl").write(to: out)
+        return out
     }
 
     /// Recognised text of an image, via Vision (on-device).

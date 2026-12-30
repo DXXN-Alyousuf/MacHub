@@ -304,6 +304,7 @@ private struct ConvertView: View {
                         }
                     }
                     .disabled(desk.converting != nil)
+                    if desk.makesSolids { Hint("STL turns the drawing into a plate \(Int(Converter.solidThickness)) mm thick, for 3D printing. It keeps the size in the file; without one, its longer side is \(Int(Converter.solidSide)) mm.") }
                     Hint("The new file goes beside the original, which stays as it is.")
                 }
                 if let label = desk.converting {
