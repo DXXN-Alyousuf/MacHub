@@ -310,6 +310,7 @@ final class FileDesk: NSObject, NSWindowDelegate {
                     findFacts()
                 }
                 editor.saved(over: !copy)
+                if mode == .view { load() }
             }
             if copy { items.append(Item(url: url)) }
             done(true)

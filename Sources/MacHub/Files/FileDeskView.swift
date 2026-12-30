@@ -205,6 +205,19 @@ private struct FileList: View {
     }
 }
 
+/// Viewing and converting take the file from the disk.
+private struct Unsaved: View {
+    let desk: FileDesk
+
+    var body: some View {
+        HStack {
+            Label("Your changes aren't saved yet. This is the file without them.", systemImage: "pencil.circle").font(.callout)
+            Spacer()
+            Button("Save") { desk.save(copy: desk.editor?.copyOnly != nil) }.keyboardShortcut("s").disabled(desk.status != nil)
+        }
+    }
+}
+
 // MARK: - View
 
 private struct FileViewer: View {
@@ -212,13 +225,7 @@ private struct FileViewer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if desk.changed {
-                HStack {
-                    Label("Your changes aren't saved yet. This is the file as it is on the disk.", systemImage: "pencil.circle").font(.callout)
-                    Spacer()
-                    Button("Save") { desk.save(copy: desk.editor?.copyOnly != nil) { if $0 { desk.reopen() } } }
-                }
-            }
+            if desk.changed { Unsaved(desk: desk) }
             Group {
                 switch desk.preview {
                 case .look(let url)?: LookView(url: url)
@@ -285,6 +292,7 @@ private struct ConvertView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if desk.changed { Unsaved(desk: desk) }
                 Card(title: "Convert \(desk.together ? "\(desk.items.count) files" : desk.current?.url.lastPathComponent ?? "") to", symbol: "arrow.triangle.2.circlepath") {
                     if desk.items.count > 1 { Toggle("All files in the list", isOn: $desk.together).toggleStyle(RowToggle()) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8)], spacing: 8) {

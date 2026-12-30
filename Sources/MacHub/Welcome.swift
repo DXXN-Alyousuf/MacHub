@@ -31,7 +31,7 @@ final class Welcome: NSObject, NSWindowDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
-    func makeWindow() -> NSWindow { Look.window("Welcome to Mac Hub", size: NSSize(width: 640, height: 560), WelcomeView(guide: self)) }
+    func makeWindow() -> NSWindow { Look.window("Welcome to Mac Hub", size: NSSize(width: 640, height: 620), WelcomeView(guide: self)) }
 
     var isOpen: Bool { window != nil }
     func close() { window?.close() }
@@ -135,6 +135,7 @@ struct WelcomeView: View {
             heading("Welcome to Mac Hub", "Small tools for your files, your voice, your screen and your clipboard. They all live in the menu bar.")
             Card {
                 row("circle.hexagongrid.fill", "Wheels", "Drag files and hold ⌘ to convert, shrink, share or move them. \(press(.finder)) for a timer, colour picker, auto clicker, your apps and more.")
+                row("doc.text.magnifyingglass", "File Editor & Viewer", "One window to view, edit and convert files. Choose it in the menu bar, then drop files on it.")
                 row("mic.fill", "Dictation", "\(QuillController.hint()). Your words appear in the app you are using.")
                 row("text.viewfinder", "Screen", "\(press(.screenText)) to copy text from the screen, \(press(.scroll).lowercasedFirst) to capture a long page, \(press(.qr).lowercasedFirst) to read a QR code.")
                 row("tray.full.fill", "Shelf", "Drag files to the edge of the screen and hold them there. The shelf keeps them until you need them.")

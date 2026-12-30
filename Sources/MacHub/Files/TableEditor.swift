@@ -53,7 +53,9 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
         return loaded
     }
 
-    var version: Int { history.version }
+    /// A cell that is being typed in counts as a change, too.
+    var version: Int { history.version &+ (typing ? 1 << 40 : 0) }
+    private var typing = false
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
     private var isExcel: Bool { Workbook.excel.contains(ext) }
@@ -156,7 +158,10 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
 
     // MARK: Changes
 
+    func controlTextDidChange(_ notification: Notification) { typing = true }
+
     func controlTextDidEndEditing(_ notification: Notification) {
+        typing = false
         guard let field = notification.object as? NSTextField, let c = cell(of: field), field.stringValue != value(c) else { return }
         set(c, to: field.stringValue)
     }
@@ -226,7 +231,10 @@ final class TableEditor: NSObject, FileEditor, NSTableViewDataSource, NSTableVie
     func undo() { finishTyping(); if let step = history.undo() { apply(step, back: true) } }
     func redo() { finishTyping(); if let step = history.redo() { apply(step, back: false) } }
 
-    private func finishTyping() { if table.currentEditor() != nil || table.window?.firstResponder is NSTextView { table.window?.makeFirstResponder(table) } }
+    private func finishTyping() {
+        if table.window?.firstResponder is NSTextView { table.window?.makeFirstResponder(table) }
+        typing = false
+    }
 
     func restructure(_ change: (inout DataDocs.Table) -> Void) {
         finishTyping()

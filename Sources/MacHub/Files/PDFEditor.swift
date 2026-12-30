@@ -85,7 +85,7 @@ final class PDFEditor: NSObject, FileEditor {
     @ObservationIgnored private let clean: Bool
     @ObservationIgnored fileprivate lazy var view = EditablePDFView(self)
     @ObservationIgnored private var fields: [String] = []
-    @ObservationIgnored private var typing: NSObjectProtocol?
+    @ObservationIgnored private var typing: [NSObjectProtocol] = []
 
     var version: Int { history.version &+ typed &* 1_000_000 }
     var canUndo: Bool { history.canUndo }
@@ -118,14 +118,20 @@ final class PDFEditor: NSObject, FileEditor {
         super.init()
         fields = values()
         refresh()
-        typing = NotificationCenter.default.addObserver(forName: NSText.didEndEditingNotification, object: nil, queue: .main) { [weak self] _ in
+        let center = NotificationCenter.default
+        typing = [center.addObserver(forName: NSText.didEndEditingNotification, object: nil, queue: .main) { [weak self] _ in
             // The field takes the new text a moment later.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.checkForm() } }
-        }
+        }, center.addObserver(forName: NSText.didChangeNotification, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                // A field that is being filled in counts as a change, too.
+                if let self, let field = note.object as? NSView, field.isDescendant(of: self.view) { self.typed += 1 }
+            }
+        }]
     }
 
     func close() {
-        if let typing { NotificationCenter.default.removeObserver(typing) }
+        typing.forEach(NotificationCenter.default.removeObserver)
         view.document = nil
     }
 
@@ -304,7 +310,11 @@ final class PDFEditor: NSObject, FileEditor {
     // MARK: Saving
 
     func output() throws -> (URL) throws -> Void {
-        view.window?.makeFirstResponder(nil)
+        if let field = view.window?.firstResponder as? NSText, field.isDescendant(of: view) {
+            view.window?.makeFirstResponder(nil)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))      // until the form has the text
+            fields = values()
+        }
         // PDFKit wants its document on the main thread.
         let data = try BlackOut.finished(doc, clean: clean)
         return { try data.write(to: $0) }

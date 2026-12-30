@@ -10,9 +10,23 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
 - [ ] **Background Editor: many pictures at once.** The same background for a whole batch.
 - [ ] **Background Editor: trim the edges.** Crop the picture to its subject.
+- [ ] **File Editor: make a file fit.** Choose a size, such as 10 MB, and get the best picture or video that fits it.
+- [ ] **File Editor: collages, frames and watermarks.**
+- [ ] **More formats.** Kindle books (MOBI, AZW3), e-mails (EML, MSG), PowerPoint to PDF, and drawings (DXF).
 
 ## 2.2 (beta)
 
+- [x] **File Editor & Viewer.** One window to view, edit and convert files. It is in the menu bar, on the Tools and Actions wheels, and in Finder under Open With. Drop a file on View, Edit or Convert:
+  - text, code, Markdown and RTF: find and replace, check JSON, YAML, TOML and XML for mistakes, tidy up JSON
+  - tables: CSV, TSV and the cells of Excel files; formulas, colours and charts stay
+  - photos: crop, turn, straighten, light and colour, filters, draw and write, black out parts, find faces and text to hide
+  - PDFs: move, turn, delete and add pages, highlight, draw, write, sign, fill in forms, and black out words so that they are really gone
+  - sound and video: cut, change the speed, silence, save a frame
+  - Save writes over the file and puts the version from before in the Trash; Save a Copy leaves it alone
+- [x] **Many more formats.** The converter now has its own tools inside the app, which make the download bigger:
+  - WebP, MP3, OGG, Opus, WMA, AC3, MKV, WebM, AVI, WMV, MPG and more, to read and to write
+  - e-books (EPUB, FB2), comics (CBZ, CBR), fonts, YAML, TOML, OpenDocument, old Excel files, 3MF and GLB models, 7z and more archives
+- [x] **Open a wheel the way you like.** A wheel can have any number of key combinations to hold while you drag. ⌘⇧ tapped together opens the wheel without a drag; other keys can be chosen in Settings
 - [x] **Background Editor.** A window that shows the cut-out before you save it. It is on the Tools and Images wheels:
   - choose which people or things stay when there are several
   - erase and bring back parts with a brush

@@ -26,9 +26,10 @@ Mac Hub lives in the menu bar. Besides the wheel it has dictation, a shelf for f
 ## What it does
 
 - **Wheels.** Drag files in Finder and hold ⌘: a wheel of actions opens at the pointer. Drop the files on an action to convert, compress, AirDrop, move and more. Pictures get their own wheel: resize, make smaller, remove the location or remove the background.
+- **File Editor & Viewer (beta, from 2.2).** One window to view, edit and convert files. Open it from the menu bar and drop files on it. It edits text and code, tables (CSV and Excel), photos, PDFs, sound and video. Saving writes over the file and puts the version from before in the Trash.
 - **Background Editor (beta, from 2.2).** Cut the subject out of a picture and see it before you save. Choose who stays, correct the edge with a brush, and put a colour, a blur or another picture behind it. It runs on your Mac.
 - **Tools wheels.** With nothing selected, the same wheel holds a timer, auto clicker, colour picker, calculator, keep awake, camera mirror, screenshot, emoji, your apps and system actions.
-- **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives, using what macOS already has. Results are saved beside the original and never overwrite it, and long conversions show how far they are.
+- **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives. From 2.2 also WebP, MP3, Opus, MKV, WebM, e-books, comics, fonts, YAML and many more. Everything runs on your Mac. Results are saved beside the original and never overwrite it, and long conversions show how far they are.
 - **Shelf.** Hold a dragged file at the screen edge and a shelf slides in. Collect files there, then drag them out together.
 - **Dictation.** Hold a shortcut, speak, let go: the text is pasted into the app you are using. Speech recognition runs on your Mac unless you turn on OpenRouter, in over 50 languages, and you can choose the microphone. If something goes wrong, your recording is kept so you can try again.
 - **Scrolling capture.** Select an area; Mac Hub scrolls it and joins the frames into one long image.
@@ -90,7 +91,7 @@ With your own [OpenRouter](https://openrouter.ai) API key, an online model can r
 |---|---|
 | Drag files + hold ⌘ | Open the file wheel |
 | Drag files + hold ⇧ | Open the Convert wheel |
-| Tap ⌘⇧ together | The same as ⌃⌥Space, without another key (needs Accessibility) |
+| Tap ⌘⇧ together (beta, from 2.2) | The same as ⌃⌥Space, without another key (needs Accessibility) |
 | ⌃⌥Space | Open the wheel for the Finder selection, or the Tools wheels if nothing is selected. Press it again to close |
 | ⌥Space (hold) | Dictate |
 | ⌃⌥S | Scrolling capture (Return stops it) |
@@ -131,6 +132,8 @@ swift test     # all tests
 ./build.sh     # build/Mac Hub.app and dist/MacHub-<version>.dmg
 ```
 
+The first `./build.sh` also downloads and builds FFmpeg, which takes a few minutes. For the conversion tests, run `tools/ffmpeg/build.sh` before `swift test`.
+
 The first build downloads [FluidAudio](https://github.com/FluidInference/FluidAudio), the only dependency. The app is signed ad hoc, so no Apple developer account is needed.
 
 Updates carry a second signature (Ed25519). `Resources/sign-update.swift` makes it, with a secret key that is not in this repository. If you publish your own version, make your own key and change `key` and the addresses in `Updater.swift` and `UpdateCheck.swift`.
@@ -166,6 +169,7 @@ Mac Hub is open source under the [Apache License 2.0](LICENSE). It includes work
 - [OpenPaste](https://github.com/retention-corp/openpaste) by Retention Corp, MIT: text cleaning
 - [ClearURLs rules](https://gitlab.com/ClearURLs/rules), LGPL-3.0-or-later: link cleaning
 - [FluidAudio](https://github.com/FluidInference/FluidAudio), Apache-2.0: on-device speech recognition
+- [FFmpeg](https://ffmpeg.org), LGPL-2.1-or-later, with LAME, Opus, Vorbis, libvpx and libwebp: sound, video and WebP conversion (from 2.2). It is a program of its own inside the app, without network code, and it runs in a sandbox
 
 The wheel's glass look was inspired by [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel).
 

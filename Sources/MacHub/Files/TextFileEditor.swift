@@ -89,6 +89,8 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
     @ObservationIgnored private var style = TextStyle()
     @ObservationIgnored private var attributes: [NSAttributedString.DocumentAttributeKey: Any] = [:]
     @ObservationIgnored private var counting: DispatchWorkItem?
+    /// Its own, or ⌘Z would go on into the file that was open before.
+    @ObservationIgnored private let steps = UndoManager()
 
     var hasHistory: Bool { false }
 
@@ -146,6 +148,8 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
         textView.delegate = self
         count()
     }
+
+    func undoManager(for view: NSTextView) -> UndoManager? { steps }
 
     func textDidChange(_ notification: Notification) {
         version += 1
