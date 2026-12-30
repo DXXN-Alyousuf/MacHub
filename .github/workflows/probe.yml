@@ -1,0 +1,31 @@
+name: Probe
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/probe.yml']
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: tools/ffmpeg/out
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - run: tools/ffmpeg/build.sh
+      - run: swift build --build-tests 2>&1 | tail -3
+      - name: Watch
+        run: |
+          swift test --no-parallel --skip-build --filter "damagedFilesEndInAMessage|blackingOutLeavesTheRestAlone|fonts|filesThatCannotBeRead|oddNames" > test.log 2>&1 & t=$!
+          for i in $(seq 1 60); do
+            kill -0 $t 2>/dev/null || break
+            sleep 10
+            if [ $((i % 9)) = 0 ]; then
+              echo "=== after $((i * 10)) s"; ls -la $TMPDIR/machub-attack-*/bad 2>/dev/null | tail -4
+              for p in $(pgrep -f swiftpm-testing-helper); do sample $p 2 -mayDie -file s.txt >/dev/null 2>&1; sed -n '/Call graph/,/Total number/p' s.txt | grep -vE "deduplicated|\(in Testing\)|TaskLocal|swift_task|libsystem_pthread" | cut -c1-260 | head -150; done
+            fi
+          done
+          kill $t 2>/dev/null && { echo STUCK; pkill -f swiftpm-testing-helper; } || true
+          wait $t || true
+          grep -A3 -E "✘|✔|signal|Fatal" test.log | cut -c1-900
