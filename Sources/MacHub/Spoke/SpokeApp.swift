@@ -82,8 +82,9 @@ import AppKit
         }
     }
 
-    /// The Tools / Apps / System wheels at the cursor, whatever Finder has selected.
+    /// The Tools / Apps / System wheels at the cursor, whatever Finder has selected. Closes them when they are open.
     func showTools() {
+        if wheel.isVisible, wheel.mode == .click, wheel.urls.isEmpty { return wheel.hide() }
         let store = ConfigStore.shared
         guard store.enabled else { return }
         store.reloadIfChanged()
@@ -93,7 +94,9 @@ import AppKit
     }
 
     /// Finder selection → file wheels at the cursor; nothing selected → the Tools / Apps / System wheels (like Orbs).
+    /// Pressed again, it closes them.
     func showFromHotKey() {
+        if wheel.isVisible, wheel.mode == .click { return wheel.hide() }
         let store = ConfigStore.shared
         guard store.enabled else { return }
         store.reloadIfChanged()

@@ -36,3 +36,14 @@ import Testing
         }
     }
 }
+
+@MainActor @Test func theShortcutAndTheMenuCloseTheToolsWheelAgain() {
+    _ = NSApplication.shared
+    let app = AppDelegate()
+    for press in [app.showFromHotKey, app.showTools] {
+        app.wheel.show(wheels: Config.toolWheels, urls: [], at: NSPoint(x: 400, y: 400), mode: .click)
+        #expect(app.wheel.isVisible)
+        press()
+        #expect(!app.wheel.isVisible)
+    }
+}

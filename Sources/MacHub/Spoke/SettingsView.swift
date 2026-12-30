@@ -216,7 +216,7 @@ struct WheelEditor: View {
                 ModifierPicker(title: "Opens when you hold", mods: wheel.trigger)
                 ModifierPicker(title: "Also opens alone with", mods: altBinding(wheel))
                 Text(wheel.wrappedValue.isToolWheel
-                     ? "A tool wheel needs no files. It opens from the hotkey when nothing is selected in Finder."
+                     ? "A tool wheel needs no files. It opens from the hotkey when nothing is selected in Finder. Press the hotkey again to close it."
                      : "Wheels sharing a trigger are cycled by tapping it again. Favourites is first, so it opens first.")
                     .font(.caption).foregroundStyle(.secondary)
             }
