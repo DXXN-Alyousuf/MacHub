@@ -122,6 +122,7 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
         let scroll = NSTextView.scrollableTextView(), textView = scroll.documentView as! NSTextView
         self.scroll = scroll
         self.textView = textView
+        textView.useOlderEngine()
         switch loaded {
         case .plain(let text, let style):
             self.style = style
@@ -135,7 +136,6 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
         case .rich(let text, let attributes, let loses):
             self.attributes = attributes
             isRich = true
-            textView.useOwnListMarks()
             let own = Self.keeps.contains(ext)
             self.ext = own ? ext : ["docx", "odt", "doc"].contains(ext) ? ext : "docx"
             copyOnly = own && !loses ? nil : "This \(own ? "document holds" : "kind of document can hold") more than Mac Hub knows, such as pictures, comments or headers. So the original stays as it is, and your changes go into a copy."

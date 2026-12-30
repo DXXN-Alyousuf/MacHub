@@ -112,6 +112,23 @@ import UniformTypeIdentifiers
         #expect((140...300).contains(doc.pageCount), "\(doc.pageCount)")
     }
 
+    /// Two million letters without a line break. The newer text engine of macOS 26 held up the main thread for a minute with them.
+    @MainActor @Test func aVeryLongLineDoesNotStopTheEditor() throws {
+        let editor = TextFileEditor(.plain(String(repeating: "{\"name\":\"value\",\"list\":[1,2,3]},", count: 60_000), TextStyle()), ext: "json")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let started = Date(), scroll = try #require(editor.textView.enclosingScrollView)
+        window.contentView = scroll
+        for _ in 0..<2 {
+            window.layoutIfNeeded()
+            if let picture = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds) { scroll.cacheDisplay(in: scroll.bounds, to: picture) }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+            editor.textView.scrollToEndOfDocument(nil)
+        }
+        #expect(Date().timeIntervalSince(started) < 25)
+        editor.close()
+    }
+
     /// "Stop" also ends a tool that Mac Hub has started.
     @Test func stoppingEndsTheTool() async throws {
         let started = Date(), job = Task { try await OwnThread.run { _ = try DataDocs.run("/bin/sleep", ["60"]) } }

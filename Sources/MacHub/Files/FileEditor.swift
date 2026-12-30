@@ -107,8 +107,9 @@ enum SafeSave {
 }
 
 extension NSTextView {
-    /// Lists come with their dots and numbers in the text. The newer text engine draws them a second time, the older one doesn't. Asking for its layout manager switches to that one.
-    func useOwnListMarks() { layoutManager?.allowsNonContiguousLayout = true }
+    /// Asking for its layout manager switches to the older text engine. The newer one draws the dots and numbers of lists a second time, and a line of
+    /// two million letters stopped it for a minute on macOS 26, where the older one took a second.
+    func useOlderEngine() { layoutManager?.allowsNonContiguousLayout = true }
 }
 
 struct Hint: View {

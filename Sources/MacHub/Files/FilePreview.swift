@@ -159,7 +159,7 @@ struct ReadOnlyText: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView(), view = scroll.documentView as! NSTextView
-        view.useOwnListMarks()
+        view.useOlderEngine()
         view.isEditable = false
         view.usesFindBar = true
         view.usesAdaptiveColorMappingForDarkAppearance = true
