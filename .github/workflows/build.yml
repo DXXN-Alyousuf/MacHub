@@ -76,6 +76,9 @@ jobs:
         run: |
           dmg="dist/MacHub-${TAG#v}.dmg"
           test -f "$dmg"      # the tag and Info.plist name the same version
+          # A DMG that is already there came with its update signature, which fits no other build: it stays.
+          mine=
+          if gh release download "$TAG" --pattern "$(basename "$dmg")" --dir dist --clobber; then mine=1; fi
           {
             echo "**A test version.** For everyday use, take the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
             echo
@@ -88,7 +91,7 @@ jobs:
           } > notes.md
           # A tag made on GitHub's "New release" page comes with a release that is still empty.
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$dmg" --clobber
+            if [ -z "$mine" ]; then gh release upload "$TAG" "$dmg"; fi
             gh release edit "$TAG" --prerelease --title "Mac Hub ${TAG#v}" --notes-file notes.md
           else
             gh release create "$TAG" "$dmg" --verify-tag --prerelease --title "Mac Hub ${TAG#v}" --notes-file notes.md
