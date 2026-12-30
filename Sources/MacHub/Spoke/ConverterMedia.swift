@@ -195,7 +195,9 @@ enum MediaDocs {
 
     static let gifSeconds = 10.0
     static func isLongerThanGIF(_ input: URL) -> Bool {
-        Converter.kind(of: input) == .video && CMTimeGetSeconds(AVURLAsset(url: input).duration) > gifSeconds + 0.1
+        guard Converter.kind(of: input) == .video else { return false }
+        let known = Media.apple.contains(input.pathExtension.lowercased())
+        return (known ? CMTimeGetSeconds(AVURLAsset(url: input).duration) : (try? FFmpeg.info(input).seconds) ?? 0) > gifSeconds + 0.1
     }
 
     /// Animated GIF of the first 10 seconds, 10 frames a second, up to 480 px.

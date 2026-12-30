@@ -286,7 +286,7 @@ final class BackgroundEditor: NSObject, NSWindowDelegate {
     // MARK: Results
 
     /// Everything that the finished picture needs, so it can be drawn while the window goes on or closes.
-    struct Output {
+    struct Output: @unchecked Sendable {
         let cutout: Cutout, mask: CGImage, strokes: [Stroke], backdrop: Backdrop, file: URL, edits: Int
         var clear: Bool { backdrop.isClear }
         var uti: String { BackgroundRemoval.format(clear: clear).uti }

@@ -258,7 +258,9 @@ final class FileDesk: NSObject, NSWindowDelegate {
             work = work ?? (try? DataDocs.tempDir())
             guard let work else { return problem = "The disk is full" }
             run("Getting it ready to play…") { try MediaEditor.load(url, isVideo: kind == .video, work: work) } then: { [self] in start(MediaEditor($0, source: url), url) }
-        case .plainText, .markdown, .data, .subtitle, .richText, .other where !url.hasDirectoryPath, .svg where ext == "svg":
+        case .plainText, .markdown, .data, .subtitle, .richText,
+             .other where !url.hasDirectoryPath,
+             .svg where ext == "svg":
             run("Opening the text…") { try TextFileEditor.load(url, kind: kind) } then: { [self] in start(TextFileEditor($0, ext: ext), url) }
         default:
             let first = Converter.targets(for: url).prefix(3).map(Converter.displayTitle).joined(separator: ", ")
