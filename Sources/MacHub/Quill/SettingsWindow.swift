@@ -84,6 +84,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     private let container = NSView()
     private var tabs: [NSView] = []
     private var selectedTab = 0
+    private weak var marked: NSView?
     static let tabItems = ["General", "Style", "Vocabulary", "History", "Insights"]
 
     // General
@@ -127,10 +128,33 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     func view(forTab index: Int) -> NSView {
         if tabs.isEmpty { tabs = [generalTab(), styleTab(), vocabularyTab(), historyTab(), insightsTab()] }
         if selectedTab != index || container.subviews.isEmpty {
+            if !container.subviews.isEmpty { commit() }      // the next tab reads everything again
             selectedTab = index
             tabChanged()
         }
         return container
+    }
+
+    /// For the search: scrolls to the row, the switch or the heading with this label, and marks it for a moment.
+    @discardableResult func mark(_ label: String) -> NSView? {
+        func find(_ view: NSView) -> NSView? {
+            if (view as? NSTextField)?.stringValue == label || (view as? NSButton)?.title == label { return view }
+            for sub in view.subviews { if let hit = find(sub) { return hit } }
+            return nil
+        }
+        container.window?.contentView?.layoutSubtreeIfNeeded()
+        guard let hit = find(container) else { return nil }
+        let row = hit.superview as? NSStackView, target = row?.orientation == .horizontal ? row! : hit
+        target.scrollToVisible(target.bounds.insetBy(dx: 0, dy: -120))
+        let mark = Surface(fill: .controlAccentColor.withAlphaComponent(0.3), line: nil, radius: 8)
+        mark.frame = target.convert(target.bounds, to: target.superview).insetBy(dx: -6, dy: -4)
+        marked?.removeFromSuperview()
+        marked = mark
+        target.superview?.addSubview(mark, positioned: .below, relativeTo: target)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            NSAnimationContext.runAnimationGroup { _ in mark.animator().alphaValue = 0 } completionHandler: { mark.removeFromSuperview() }
+        }
+        return target
     }
 
     /// Saves text fields that are still being edited.
@@ -188,11 +212,11 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let refresh = NSButton(title: "Refresh", target: self, action: #selector(reloadOllama))
         let download = NSButton(title: "Download / load", target: self, action: #selector(downloadSpeech))
         return UI.page([
-            UI.card("Dictate anywhere", "Hold the shortcut and release, or press once to start and again to stop. The text lands in the app you were using.", [UI.row("Shortcut", [NSHostingView(rootView: ShortcutField(shortcut: .dictate))]), UI.row("Mode", [mode]), UI.row("Microphone", [microphone])]),
-            UI.card("Models", "Speech is transcribed on this Mac, and cleanup runs on a local Ollama model, unless you turn on OpenRouter below.", [
+            UI.card("Dictate anywhere", Setting(.dictate).about, [UI.row("Shortcut", [NSHostingView(rootView: ShortcutField(shortcut: .dictate))]), UI.row("Mode", [mode]), UI.row("Microphone", [microphone])]),
+            UI.card("Models", Setting.speechModel.about, [
                 UI.row("Speech model", [speech, download]), UI.row("Cleanup model", [ollama, refresh]), UI.row("Language", [language]), status]),
             routerCard(),
-            UI.card("Floating bar", "The capsule that appears while you dictate.", [overlayEnabled, UI.row("Position", [overlayPosition, preview]), overlayBubble, overlayButtons]),
+            UI.card("Floating bar", Setting.floatingBar.about, [overlayEnabled, UI.row("Position", [overlayPosition, preview]), overlayBubble, overlayButtons]),
             UI.card("Output", nil, [UI.row("After dictating", [output]), UI.row("Cleanup notes", [extra]), UI.row("Accessibility", [accessibility, NSButton(title: "Open settings", target: self, action: #selector(openAccessibility))])]),
         ])
     }
@@ -208,7 +232,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
             combo.widthAnchor.constraint(equalToConstant: 290).isActive = true
             box.widthAnchor.constraint(equalToConstant: 215).isActive = true
         }
-        return UI.card("OpenRouter (online, optional)", "Use your own OpenRouter account for either job or both. What you tick is sent to OpenRouter and to the company that runs the model: your recording for speech, your text and your Cleanup notes for tidying, and your vocabulary with either. OpenRouter charges your account.", [
+        return UI.card("OpenRouter (online, optional)", Setting.apiKey.about, [
             UI.row("API key", [key, NSButton(title: "Save", target: self, action: #selector(saveKey)), removeKey, NSButton(title: "Get a key…", target: self, action: #selector(getKey))]),
             keyStatus, NSStackView(views: [routerSpeech, routerSpeechModel]), NSStackView(views: [routerTidy, routerTextModel]),
             UI.text("If speech recognition online fails, the speech model above is used.", size: 11, color: .secondaryLabelColor),
@@ -225,7 +249,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         toneBox.orientation = .vertical; toneBox.spacing = 14
         return UI.page([
             UI.card("Cleanup you choose", nil, [UI.well(cleanupBox), cleanupCaption]),
-            UI.card("A style for every app", "Mac Hub picks the tone from the app you dictate into. Casual drops the final period, very casual drops capitals too, and formal leaves your words alone. Tones apply to English.", [UI.well(toneBox), tone]),
+            UI.card("A style for every app", Setting.tone.about, [UI.well(toneBox), tone]),
         ])
     }
 
@@ -233,7 +257,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         configure(vocabTable, columns: [("phrase", "When I say", 230), ("replacement", "Write", 230)], editable: true)
         let add = NSButton(title: "Add", target: self, action: #selector(addVocabulary))
         let remove = NSButton(title: "Remove", target: self, action: #selector(removeVocabulary))
-        return UI.page([UI.card("Vocabulary", "Fix names and jargon. “post gress” → “Postgres”. Replacements run after cleanup, and your words also guide the cleanup model.",
+        return UI.page([UI.card("Vocabulary", Setting.vocabulary.about,
                                 [scroll(vocabTable, height: 300), NSStackView(views: [add, remove])])])
     }
 
@@ -243,7 +267,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let original = NSButton(title: "Copy original", target: self, action: #selector(copyOriginal))
         let delete = NSButton(title: "Delete", target: self, action: #selector(deleteHistory))
         let clear = NSButton(title: "Clear all", target: self, action: #selector(clearHistory))
-        return UI.page([UI.card("History", "Dictations stay on this Mac, with the raw and the cleaned text.",
+        return UI.page([UI.card("History", Setting.history.about,
                                 [scroll(historyTable, height: 250), rawLabel, NSStackView(views: [copy, original, delete, clear])])])
     }
 
@@ -251,7 +275,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         insights.orientation = .vertical
         insights.alignment = .leading
         insights.spacing = 14
-        return UI.page([UI.card("Insights", "Counted from your history on this Mac.", [UI.well(insights)])])
+        return UI.page([UI.card("Insights", Setting.insights.about, [UI.well(insights)])])
     }
 
     private func configure(_ table: NSTableView, columns: [(String, String, CGFloat)], editable: Bool) {

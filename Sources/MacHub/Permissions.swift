@@ -136,5 +136,6 @@ struct PermissionRow: View {
             }
         }
         .padding(.vertical, 2)
+        .setting(Setting(permission))
     }
 }

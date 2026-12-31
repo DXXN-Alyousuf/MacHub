@@ -158,7 +158,7 @@ import SwiftUI
     // MARK: Settings window
 
     func showSettings(_ pane: SettingsPane? = nil) {
-        if let pane { SettingsModel.shared.pane = pane }
+        if let pane { SettingsModel.shared.pane = pane; SettingsModel.shared.search = "" }
         NSApp.activate(ignoringOtherApps: true)
         if let w = settings { w.makeKeyAndOrderFront(nil); return }
         let w = Self.settingsWindow()
@@ -177,6 +177,7 @@ import SwiftUI
 
     func windowWillClose(_ notification: Notification) {
         SettingsWindow.shared.commit()
+        SettingsModel.shared.search = ""
         // Release the window and its SwiftUI tree so idle memory stays low.
         let w = settings
         settings = nil

@@ -15,17 +15,18 @@ struct MenuPane: View {
                             TextField("Icon", text: icon(entry), prompt: Text(entry.symbol))
                                 .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 200)
                         }
+                        .setting(Setting(entry))
                     }
                 }
             }
             Card {
-                Text("Icons are SF Symbol names. Leave a field empty for the default. Settings and Quit always show.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Reset Menu") {
+                About(.resetMenu)
+                Button(Setting.resetMenu.title) {
                     ui.menuIcons = [:]
                     ui.menuHidden = Set(MenuEntries.all.filter { !$0.shown }.map(\.id))
                 }
             }
+            .setting(.resetMenu)
         }
     }
 
@@ -53,7 +54,7 @@ struct DictationPane: View {
                 ForEach(Array(SettingsWindow.tabItems.enumerated()), id: \.offset) { Text($0.element).tag($0.offset) }
             }
             .pickerStyle(.segmented).labelsHidden()
-            DictationTabs(tab: ui.dictationTab)
+            DictationTabs(tab: ui.dictationTab, finds: ui.finds)
         }
         .padding([.horizontal, .bottom], 20)
         .onDisappear { SettingsWindow.shared.commit() }
@@ -61,9 +62,13 @@ struct DictationPane: View {
 }
 
 private struct DictationTabs: NSViewRepresentable {
-    let tab: Int
+    let tab: Int, finds: Int
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ host: NSView, context: Context) {
+        let ui = SettingsModel.shared
+        if ui.marking, let found = ui.found, found.tab == tab {      // from the search
+            DispatchQueue.main.async { SettingsWindow.shared.mark(found.label) }
+        }
         let content = SettingsWindow.shared.view(forTab: tab)
         guard content.superview !== host else { return }
         host.addSubview(content)
@@ -81,11 +86,12 @@ struct CapturePane: View {
     var body: some View {
         Page(title: "Screen Capture") {
             Card {
-                Choice(title: "Save captures to", selection: $ui.captureDestination) {
+                Choice(title: Setting.saveTo.title, selection: $ui.captureDestination) {
                     Text("Desktop (PDF)").tag(Destination.desktop)
                     Text("Clipboard (PNG)").tag(Destination.clipboard)
                 }
                 .pickerStyle(.radioGroup)
+                .setting(.saveTo)
             }
             Card(title: "Shortcuts") {
                 ForEach([Shortcut.scroll, .qr, .screenText, .stop], id: \.self) { ShortcutRow(shortcut: $0) }
@@ -101,17 +107,15 @@ struct ClipboardPane: View {
     var body: some View {
         Page(title: "Clipboard") {
             Card(title: "Automatic") {
-                Toggle("Clean links as you copy them", isOn: $ui.autoLinks)
-                Toggle("Tidy copied text (colour codes, borders, prompts)", isOn: $ui.autoTidy)
-                Text("Line breaks are kept. To join wrapped lines, use Paste cleaned.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Toggle(Setting.autoLinks.title, isOn: $ui.autoLinks).setting(.autoLinks)
+                Toggle(Setting.autoTidy.title, isOn: $ui.autoTidy).setting(.autoTidy)
+                About(.autoTidy)
             }
             Card(title: "Shortcuts") {
                 ForEach([Shortcut.cleanLinks, .pasteClean, .pasteOneLine], id: \.self) { ShortcutRow(shortcut: $0) }
             }
             Card {
-                Text("Tracking parameters are removed with the ClearURLs rules; affiliate tags are kept. Passwords, files, pictures and styled text are left alone.")
-                    .font(.caption).foregroundStyle(.secondary)
+                About(.autoLinks)
             }
         }
         .onAppear { ui.autoLinks = ClipboardWatcher.cleanLinks; ui.autoTidy = ClipboardWatcher.tidyText }

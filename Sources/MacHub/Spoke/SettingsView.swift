@@ -15,7 +15,12 @@ enum SettingsPane: Hashable {
 @Observable
 final class SettingsModel {
     static let shared = SettingsModel()
-    var pane = SettingsPane.wheels
+    var pane = SettingsPane.general
+    var search = "" { didSet { found = nil } }
+    /// The search result that was opened last, whether its page marks it now, and how many were opened: the same one can be opened again.
+    var found: Setting?
+    var marking = false
+    var finds = 0
     var selectedWheel: UUID?
     var selectedWedge: UUID?
     var dictationTab = 0
@@ -41,7 +46,7 @@ struct SettingsView: View {
                 WheelsPane(store: store, ui: ui)
             case .wheel(let id):
                 if let i = store.config.wheels.firstIndex(where: { $0.id == id }) {
-                    WheelEditor(store: store, ui: ui, index: i)
+                    WheelEditor(store: store, ui: ui, index: i).id(id)      // the search goes from one wheel to another
                 } else {
                     WheelsPane(store: store, ui: ui)
                 }
@@ -76,19 +81,13 @@ struct SettingsView: View {
 struct SettingsSidebar: View {
     @Bindable var ui: SettingsModel
 
-    private static let pages: [(SettingsPane, String, String)] = [
-        (.wheels, "Wheels", "circle.hexagongrid"), (.menu, "Menu Bar", "menubar.rectangle"), (.general, "General", "gearshape"), (.dictation, "Dictation", "mic"),
-        (.capture, "Screen Capture", "camera.viewfinder"), (.clipboard, "Clipboard", "clipboard"), (.shelf, "Shelf", "tray.full"),
-        (.permissions, "Permissions", "lock.shield"), (.whatsNew, "What's New", "sparkles"),
-    ]
-
     /// The chosen page is blue like the slice you point at, also when another window is in front.
-    private func row(_ pane: SettingsPane, _ symbol: String, _ label: String) -> some View {
-        var on = ui.pane == pane
-        if case .wheel = ui.pane, pane == .wheels { on = true }
-        return Label { Text(label).foregroundStyle(on ? Color.white : .primary) } icon: { Image(systemName: symbol).foregroundStyle(on ? Color.white : .secondary) }
-            .listRowBackground(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Color.accentColor : .clear).padding(.horizontal, 8))
-            .tag(pane)
+    private func rows(_ pages: [SettingsPane]) -> some View {
+        ForEach(pages, id: \.self) { pane in
+            let on = if case .wheel = ui.pane { pane == .wheels } else { ui.pane == pane }
+            Label { Text(pane.name).foregroundStyle(on ? Color.white : .primary) } icon: { Image(systemName: pane.symbol).foregroundStyle(on ? Color.white : .secondary) }
+                .listRowBackground(SidebarMark(on: on))
+        }
     }
 
     var body: some View {
@@ -102,14 +101,19 @@ struct SettingsSidebar: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
-            list
+            SearchField(ui: ui).padding(.horizontal, 12).padding(.vertical, 4)
+            if ui.search.allSatisfy(\.isWhitespace) { list } else { SearchResults(ui: ui) }
         }
     }
 
     private var list: some View {
         // A single wheel's page has no line here, so a click on Wheels goes back to all of them.
         List(selection: Binding(get: { Optional(ui.pane) }, set: { if let pane = $0 { ui.pane = pane } })) {
-            ForEach(Self.pages, id: \.0) { page in row(page.0, page.2, page.1) }
+            // One by one: a ForEach that makes the sections leaves the second one empty.
+            rows(SettingsPane.app)
+            Section("Files") { rows(SettingsPane.files) }.collapsible(false)
+            Section("Text & Screen") { rows(SettingsPane.text) }.collapsible(false)
+            Section("About") { rows(SettingsPane.about) }.collapsible(false)
         }
         .listStyle(.sidebar).scrollContentBackground(.hidden)
     }
@@ -125,19 +129,19 @@ struct WheelsPane: View {
     var body: some View {
         Page(title: "Wheels") {
             Card {
-                Toggle("Enable wheels", isOn: $store.enabled)
+                Toggle(Setting.wheelsOn.title, isOn: $store.enabled).setting(.wheelsOn)
             }
             Card(title: "Keys", symbol: "command") {
                 ShortcutRow(shortcut: .finder)
-                Text("Opens the wheels for the files selected in Finder, or the tool wheels when nothing is selected. Asks for Automation permission once.")
-                    .font(.caption).foregroundStyle(.secondary)
+                About(Setting(Shortcut.finder))
                 ShortcutRow(shortcut: .tools)
-                Text("Opens the tool wheels, also when files are selected in Finder. Click the middle or press Tab for the next wheel, and press the keys again to close it.")
-                    .font(.caption).foregroundStyle(.secondary)
-                KeyList(title: "Tap keys together", add: "Add Other Keys", keys: Binding(
-                    get: { store.config.keysAlone ?? [] }, set: { store.config.keysAlone = $0 }))
-                Text("Press two or more of these keys together and let go, without another key: it does the same as “Open wheel”.")
-                    .font(.caption).foregroundStyle(.secondary)
+                About(Setting(Shortcut.tools))
+                VStack(alignment: .leading, spacing: 12) {
+                    KeyList(title: Setting.tapKeys.title, add: "Add Other Keys", keys: Binding(
+                        get: { store.config.keysAlone ?? [] }, set: { store.config.keysAlone = $0 }))
+                    About(.tapKeys)
+                }
+                .setting(.tapKeys)
                 if !(store.config.keysAlone ?? []).filter({ $0.count > 1 }).isEmpty, !AXIsProcessTrusted() {
                     HStack {
                         Label("Needs Accessibility, so that Mac Hub can see these keys in other apps.", systemImage: "exclamationmark.triangle")
@@ -147,7 +151,7 @@ struct WheelsPane: View {
                     }
                 }
             }
-            Card(title: "Your wheels", symbol: "circle.hexagongrid") {
+            Card(title: Setting.yourWheels.title, symbol: "circle.hexagongrid") {
                 List(selection: $ui.selectedWheel) {
                     ForEach(store.config.wheels) { w in
                         HStack(spacing: 10) {
@@ -174,20 +178,21 @@ struct WheelsPane: View {
                     Button("Import…") { importWheel() }
                 }
                 if let m = store.message { Text(m).font(.caption).foregroundStyle(.secondary) }
-                Text("Drag them into the order you want: wheels with the same keys follow each other in this order.")
-                    .font(.caption).foregroundStyle(.secondary)
+                About(.yourWheels)
             }
+            .setting(.yourWheels)
             Card(title: "Look and feel", symbol: "slider.horizontal.3") {
                 LabeledContent {
                     Slider(value: Binding(get: { store.config.wheelScale ?? 1 }, set: { store.config.wheelScale = $0 }),
                            in: 0.7...1.4)
-                        .frame(maxWidth: 260).accessibilityLabel("Wheel size")
+                        .frame(maxWidth: 260).accessibilityLabel(Setting.wheelSize.title)
                 } label: { Text("Size").accessibilityHidden(true) }
-                Toggle("Shelf drop arc above the wheel (while dragging)", isOn: Binding(
-                    get: { store.config.shelfEnabled ?? true }, set: { store.config.shelfEnabled = $0 }))
-                Toggle("Haptic feedback", isOn: Binding(get: { store.config.haptics ?? true }, set: { store.config.haptics = $0 }))
+                .setting(.wheelSize)
+                Toggle(Setting.dropArc.title, isOn: Binding(
+                    get: { store.config.shelfEnabled ?? true }, set: { store.config.shelfEnabled = $0 })).setting(.dropArc)
+                Toggle(Setting.haptics.title, isOn: Binding(get: { store.config.haptics ?? true }, set: { store.config.haptics = $0 })).setting(.haptics)
             }
-            Card(title: "Configuration", symbol: "doc.text") {
+            Card(title: Setting.configuration.title, symbol: "doc.text") {
                 HStack {
                     Button("Open wheels.json") { NSWorkspace.shared.open(store.url) }
                     Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([store.url]) }
@@ -197,6 +202,7 @@ struct WheelsPane: View {
                 }
                 if let err = store.lastError { Text(err).foregroundStyle(.red).font(.caption) }
             }
+            .setting(.configuration)
         }
     }
 
@@ -562,42 +568,42 @@ struct ShelfPane: View {
     var body: some View {
         Page(title: "Shelf") {
             Card(title: "Opening", symbol: "arrow.right.to.line") {
-                Toggle("Open the shelf when a dragged file reaches a screen edge", isOn: Binding(
-                    get: { shelf.edgeEnabled }, set: { shelf.edgeEnabled = $0 }))
-                Choice(title: "Edge", selection: Binding(get: { shelf.edge }, set: { shelf.edge = $0 })) {
+                Toggle(Setting.edgeOpens.title, isOn: Binding(
+                    get: { shelf.edgeEnabled }, set: { shelf.edgeEnabled = $0 })).setting(.edgeOpens)
+                Choice(title: Setting.edge.title, selection: Binding(get: { shelf.edge }, set: { shelf.edge = $0 })) {
                     ForEach(ShelfEdge.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .disabled(!shelf.edgeEnabled)
-                Text("Hold a dragged file at that edge for a moment and the shelf slides in next to the pointer.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .setting(.edge)
+                About(.edge)
             }
             Card(title: "Dragging out", symbol: "arrow.up.right.square") {
-                Choice(title: "Dragging a file out", selection: Binding(get: { shelf.moveOnDrag }, set: { shelf.moveOnDrag = $0 })) {
+                Choice(title: Setting.dragOut.title, selection: Binding(get: { shelf.moveOnDrag }, set: { shelf.moveOnDrag = $0 })) {
                     Text("Copies it").tag(false)
                     Text("Moves it").tag(true)
                 }
                 .pickerStyle(.segmented)
-                Text("Copy leaves the original where it was. Move takes it out of its folder when you drop it. The same switch is in the shelf's header.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Retain contents after dragging out", isOn: Binding(
-                    get: { shelf.retainAfterDrag }, set: { shelf.retainAfterDrag = $0 }))
-                Toggle("Close shelf after dragging contents out", isOn: Binding(
-                    get: { shelf.closeAfterDrag }, set: { shelf.closeAfterDrag = $0 }))
+                .setting(.dragOut)
+                About(.dragOut)
+                Toggle(Setting.retain.title, isOn: Binding(
+                    get: { shelf.retainAfterDrag }, set: { shelf.retainAfterDrag = $0 })).setting(.retain)
+                Toggle(Setting.closeShelf.title, isOn: Binding(
+                    get: { shelf.closeAfterDrag }, set: { shelf.closeAfterDrag = $0 })).setting(.closeShelf)
             }
             Card(title: "Behaviour", symbol: "rectangle.compress.vertical") {
-                Toggle("Minimize inactive shelf", isOn: Binding(
-                    get: { shelf.minimizeInactive }, set: { shelf.minimizeInactive = $0 }))
-                Text("The shelf shrinks to its header while the pointer is away and opens again when it returns. The shelf closes by itself when it is empty.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Toggle(Setting.minimize.title, isOn: Binding(
+                    get: { shelf.minimizeInactive }, set: { shelf.minimizeInactive = $0 })).setting(.minimize)
+                About(.minimize)
             }
             Card {
                 HStack {
-                    Button("Show Shelf") { ShelfController.shared.show() }
+                    Button(Setting.showShelf.title) { ShelfController.shared.show() }
                     Button("Reopen Last Shelf") { ShelfStore.shared.reopenLast() }
                     Spacer()
                 }
             }
+            .setting(.showShelf)
         }
     }
 }
@@ -610,12 +616,12 @@ struct GeneralPane: View {
     var body: some View {
         Page(title: "General") {
             Card {
-                Toggle("Open at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin))
+                Toggle(Setting.login.title, isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin)).setting(.login)
             }
-            Card(title: "Updates", symbol: "arrow.down.circle") {
+            Card(title: Setting.updates.title, symbol: "arrow.down.circle") {
                 LabeledContent("Mac Hub") { Text(AppVersion.label).foregroundStyle(.secondary) }
-                Button("Show the Welcome Guide") { Welcome.shared.show() }
-                Toggle("Check for updates automatically", isOn: $updates.automatic)
+                Button(Setting.welcome.title) { Welcome.shared.show() }.setting(.welcome)
+                Toggle(Setting.autoUpdates.title, isOn: $updates.automatic).setting(.autoUpdates)
                 HStack {
                     Button("Check Now") { Task { await updates.check(manual: true) } }
                     if let update = updates.available {
@@ -634,9 +640,9 @@ struct GeneralPane: View {
                         Button("Update to Beta…") { Task { await updates.updateToBeta() } }.disabled(updates.installing)
                     }
                 }
-                Text("Asks GitHub once a day for the list of versions, also while Mac Hub stays open. The menu-bar icon turns blue when a new version is out. Mac Hub installs it only when you click, and only when it carries Mac Hub's own signature. GitHub sees your internet address, as any website does, and nothing else about you or this Mac.")
-                    .font(.caption).foregroundStyle(.secondary)
+                About(.autoUpdates)
             }
+            .setting(.updates)
         }
     }
 

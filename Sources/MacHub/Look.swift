@@ -84,12 +84,27 @@ struct Page<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
+        ScrollViewReader { proxy in
+            scroll.onAppear { reveal(proxy) }.onChange(of: SettingsModel.shared.finds) { reveal(proxy) }
+        }
+    }
+
+    /// Goes to what was opened from the search, after the page has its size.
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard SettingsModel.shared.marking, let found = SettingsModel.shared.found else { return }
+        DispatchQueue.main.async {
+            proxy.scrollTo("top", anchor: .bottom)      // for a page or a wheel, which are not on the page themselves
+            proxy.scrollTo(found, anchor: .center)
+        }
+    }
+
+    private var scroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let back {
                     Button { SettingsModel.shared.pane = back } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.borderless)
                 }
-                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader).id("top")
                 content
             }
             .padding([.horizontal, .bottom], 20)

@@ -163,6 +163,7 @@ final class ShortcutRecorder {
         cancel()
         problem = ""
         recording = shortcut
+        NSApp.keyWindow?.makeFirstResponder(nil)      // so that a click in the search field ends the recording
         HotKeyCenter.shared.pause()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.capture(event) }
@@ -285,5 +286,6 @@ struct ShortcutRow: View {
                 }
             }
         }
+        .setting(Setting(shortcut))
     }
 }

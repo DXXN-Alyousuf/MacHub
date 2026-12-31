@@ -110,6 +110,8 @@ Every keyboard shortcut can be changed or removed: click it in Settings to recor
 
 ## Settings
 
+Search at the top (⌘F) finds a setting or one of your wheels, also by related words such as "hotkey", and opens its page at the right place.
+
 - **Wheels:** add, remove and reorder wheels and actions, and choose icons and colours. An action can also open an app or link, copy a text snippet, or run a shell command or a macOS Shortcut.
 - **Menu Bar:** choose which lines the menu shows, and their icons.
 - **Clipboard:** links and terminal text are cleaned automatically as you copy. Both are on by default and switch off here or in the menu. Passwords, files, pictures and styled text are left alone.
