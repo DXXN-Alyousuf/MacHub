@@ -12,6 +12,7 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Photo backgrounds: trim the edges.** Crop the photo to its subject.
 - [ ] **File Editor: make a file fit.** Choose a size, such as 10 MB, and get the best picture or video that fits it.
 - [ ] **File Editor: collages, frames and watermarks.**
+- [ ] **Shorter version numbers.** X.X for a finished version and X.BX for a beta, instead of X.X.X. Versions that are already out keep their numbers.
 - [ ] **More formats.** Kindle books (MOBI, AZW3), e-mails (EML, MSG), PowerPoint to PDF, and drawings (DXF).
 
 ## 2.2 (beta)
