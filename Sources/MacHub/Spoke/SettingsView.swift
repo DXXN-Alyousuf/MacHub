@@ -145,11 +145,16 @@ struct WheelsPane: View {
                 }
                 .setting(.tapKeys)
                 if !(store.config.keysAlone ?? []).filter({ $0.count > 1 }).isEmpty, !AXIsProcessTrusted() {
-                    HStack {
-                        Label("Needs Accessibility, so that Mac Hub can see these keys in other apps.", systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.orange)
-                        Spacer()
-                        Button("Allow…") { Task { await Permission.accessibility.request() } }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Label("Needs \(Permission.accessibility.title), so that Mac Hub can see these keys in other apps.", systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Allow…") { Task { await Permission.accessibility.request() } }
+                        }
+                        if let steps = Permission.accessibility.steps {
+                            Text(steps).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             }

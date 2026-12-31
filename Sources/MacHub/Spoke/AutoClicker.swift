@@ -64,7 +64,7 @@ final class AutoClicker {
     private func start(speed: Double, count: Int) {
         guard trusted() else {
             prompt()
-            say("Mac Hub needs Accessibility to click", false)
+            say("Mac Hub isn’t allowed to click yet. See Settings → Permissions", false)
             return
         }
         isRunning = true

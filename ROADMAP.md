@@ -43,6 +43,8 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] **Wheels have their own page in Settings**, with their keys, size and wheels.json. Settings warns about a shortcut that macOS uses itself
 - [x] **Settings for the File Editor & Viewer.** Files can open in Edit, and Save can always make a copy. Choose a folder for converted files, the size of STL models, the text size, and what is behind a cut-out at first
 - [x] **Search in Settings.** Type what you look for, such as "startup" or "hotkey", and click the result: its page opens at that setting. ⌘F goes to the search. The pages are in groups now
+- [x] The permission for pasting, scrolling and clicking has the name your macOS version uses, with steps for macOS 27.3
+- [x] Without that permission, scrolling captures and clean paste say so and point to Settings → Permissions
 
 ## 2.1.3
 

@@ -106,7 +106,7 @@ extension Setting {
         }
     }
 
-    init(_ permission: Permission) { self.init(.permissions, permission.title, permission.purpose, words: "allow access privacy") }
+    init(_ permission: Permission) { self.init(.permissions, permission.title, permission.purpose, words: "allow access privacy" + (permission == .accessibility ? " accessibility" : "")) }   // its name before macOS 27
     init(_ entry: MenuEntry) { self.init(.menu, entry.title, words: "icons symbols show hide") }
     init(_ wheel: Wheel) { self.init(.wheel(wheel.id), wheel.name) }
 

@@ -66,12 +66,23 @@ macOS asks for a permission when a feature first needs it. The welcome guide and
 
 | Permission | Needed for |
 |---|---|
-| Accessibility | Pasting dictated or cleaned text, scrolling captures, the auto clicker |
+| Accessibility (macOS 27.0 to 27.2: Device Control and Data Access; [27.3 and later](#macos-273-and-later): System & App Protection Override) | Pasting dictated or cleaned text, scrolling captures, the auto clicker, keys alone such as ⌘⇧ (beta, from 2.2) |
 | Screen Recording | Scrolling captures, QR codes, text from the screen |
 | Microphone | Dictation |
 | Automation (Finder) | Opening the wheel for the files selected in Finder, emptying the Trash, ejecting disks |
 | Automation (System Events) | The Dark Mode tool only |
 | Camera | The Mirror tool only |
+
+#### macOS 27.3 and later
+
+Since macOS 27.3, macOS doesn't ask about System & App Protection Override by itself, so you add Mac Hub to the list yourself. Wheels, the shelf, file conversion, QR codes and text from the screen work without it, except opening wheels with keys alone, such as ⌘⇧.
+
+1. In Mac Hub, open **Settings → Permissions** and click **Open Settings…** beside System & App Protection Override. In System Settings it is under Privacy & Security.
+2. Click **+** and choose **Mac Hub**. If the list doesn't show it, pick it in your Applications folder.
+3. Click **Override System Protections** (Apple also calls it **Bypass System Protections**). With **Choose Apps**, macOS limits Mac Hub to the apps you pick, and pasting or clicking may not work.
+4. Confirm each warning, click **Allow System & App Protection Override**, enter your password and click **Modify Settings**.
+
+macOS shows the same warnings for every app with this permission, because it covers [everything such an app could do](https://support.apple.com/en-us/149699). Mac Hub uses it only to press ⌘V, scroll and click for you, and to notice when you tap modifier keys such as ⌘⇧ together, and you can [check that in the code](Sources).
 
 ### Dictation setup
 
@@ -95,7 +106,7 @@ With your own [OpenRouter](https://openrouter.ai) API key, an online model can r
 |---|---|
 | Drag files + hold ⌘ | Open the file wheel |
 | Drag files + hold ⇧ | Open the Convert wheel |
-| Tap ⌘⇧ together (beta, from 2.2) | The same as ⌃⌥W, without another key (needs Accessibility) |
+| Tap ⌘⇧ together (beta, from 2.2) | The same as ⌃⌥W, without another key (needs a [permission](#permissions)) |
 | ⌃⌥W (⌃⌥Space before 2.2) | Open the wheel for the Finder selection, or the Tools wheels if nothing is selected. Press it again to close |
 | ⌃⌥E (beta, from 2.2) | Open the Tools wheels, whatever is selected in Finder. Press it again to close |
 | ⌥Space (hold) | Dictate |

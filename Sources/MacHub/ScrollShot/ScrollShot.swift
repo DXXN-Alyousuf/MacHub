@@ -152,7 +152,10 @@ final class ScrollShot: NSObject {
     func begin(_ mode: Mode = .scroll) {
         guard !capturing, overlays.isEmpty else { return }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if mode == .scroll, !AXIsProcessTrustedWithOptions(opts) { return }   // only scrolling needs it
+        if mode == .scroll, !AXIsProcessTrustedWithOptions(opts) {   // only scrolling needs it
+            Toast.show("Mac Hub isn’t allowed to scroll yet. See Settings → Permissions", ok: false)   // since 27.3 macOS itself says nothing
+            return
+        }
         if !CGPreflightScreenCaptureAccess() {
             CGRequestScreenCaptureAccess()      // macOS only asks the first time
             Toast.show("Mac Hub needs Screen Recording. See Settings → Permissions", ok: false)

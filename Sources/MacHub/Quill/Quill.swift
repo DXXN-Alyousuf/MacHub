@@ -384,8 +384,8 @@ final class QuillController: NSObject {
             let trusted = AXIsProcessTrusted()
             let result = try await FocusedAppIntegration(keepsCopy: prefs.output == "pasteKeep").deliver(text, to: target)
             if result == .copiedForManualPaste {
-                let reason = trusted ? "you switched apps" : "Mac Hub needs Accessibility"
-                Overlay.shared.show(text: "Copied (\(reason)). Press ⌘V to paste", hideAfter: 4)
+                Overlay.shared.show(text: trusted ? "Copied (you switched apps). Press ⌘V to paste"
+                                                  : "Copied. Press ⌘V, or allow pasting in Settings → Permissions", hideAfter: 4, force: !trusted)   // also without the bar: since 27.3 macOS itself says nothing
                 if !trusted { Self.requestAccessibility() }
             } else {
                 Overlay.shared.show(text: note ?? text, hideAfter: note == nil ? 1.6 : 5)
@@ -418,7 +418,8 @@ final class QuillController: NSObject {
         return { try await Ollama.chat(model: model, system: $0, user: $1, timeout: $2) }
     }
 
-    /// Asks macOS to show the Accessibility prompt, which lists Mac Hub so it can be switched on.
+    /// Asks macOS for the Accessibility permission. Until 27.2 that shows a question and lists Mac Hub with a switch.
+    /// Since 27.3 it shows nothing, so whoever calls this also has to say it.
     static func requestAccessibility() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }

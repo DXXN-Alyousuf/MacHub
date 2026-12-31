@@ -217,7 +217,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
                 UI.row("Speech model", [speech, download]), UI.row("Cleanup model", [ollama, refresh]), UI.row("Language", [language]), status]),
             routerCard(),
             UI.card("Floating bar", Setting.floatingBar.about, [overlayEnabled, UI.row("Position", [overlayPosition, preview]), overlayBubble, overlayButtons]),
-            UI.card("Output", nil, [UI.row("After dictating", [output]), UI.row("Cleanup notes", [extra]), UI.row("Accessibility", [accessibility, NSButton(title: "Open settings", target: self, action: #selector(openAccessibility))])]),
+            UI.card("Output", nil, [UI.row("After dictating", [output]), UI.row("Cleanup notes", [extra]), UI.row("Pasting", [accessibility, NSButton(title: "Open settings", target: self, action: #selector(openAccessibility))])]),
         ])
     }
 
@@ -316,7 +316,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         reloadLanguages()
         reloadMicrophones()
         reloadRouter()
-        accessibility.stringValue = AXIsProcessTrusted() ? "Allowed ✓" : "Not allowed. Mac Hub can’t paste until you turn it on."
+        accessibility.stringValue = AXIsProcessTrusted() ? "Allowed ✓" : "Not allowed yet. Turn it on in Settings → Permissions."
         extra.stringValue = prefs.extraInstructions
         reloadOllama()
         cleanup.selectedSegment = CleanupLevel.allCases.firstIndex { $0.rawValue == prefs.cleanup } ?? 2
@@ -567,6 +567,7 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
         Overlay.shared.show(text: "Can we move the design review to Thursday at 3?", live: false, controls: .both, hideAfter: 2.5)
     }
     @objc private func openAccessibility() {
+        QuillController.requestAccessibility()   // first, so macOS lists Mac Hub
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
     @objc private func outputChanged() { prefs.output = Self.outputs[output.indexOfSelectedItem].0 }

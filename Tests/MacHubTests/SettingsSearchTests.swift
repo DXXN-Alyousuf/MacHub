@@ -21,6 +21,10 @@ import Testing
         }
     }
 
+    @Test func findsThePermissionByItsOldName() {
+        #expect(Setting.hits("accessibility", wheels).contains(Setting(Permission.accessibility)), "newer macOS calls it something else")
+    }
+
     @Test func findsWhatIsWrittenOnThePage() {
         #expect(titles("Show the text bubble above it") == [Setting.bubble.title])
         #expect(titles("Recognise speech online with") == [Setting.onlineSpeech.title])
@@ -76,7 +80,7 @@ import Testing
         // Dictation is AppKit: the search goes to what is written there.
         let labels = Set(Setting.all([]).filter { $0.pane == .dictation }.map(\.label))
         let written = Set(try source("Quill/SettingsWindow.swift").matches(of: #/(?:UI\.row\(|UI\.card\(|checkboxWithTitle: )"([^"]+)"/#).map { String($0.1) })
-        let headings: Set = ["Dictate anywhere", "Models", "OpenRouter (online, optional)", "Floating bar", "Output", "Accessibility"]
+        let headings: Set = ["Dictate anywhere", "Models", "OpenRouter (online, optional)", "Floating bar", "Output", "Pasting"]
         #expect(written.subtracting(labels) == headings, "not in the search")
         #expect(labels.subtracting(written) == ["Dictation"], "in the search, but not on the page (Dictation is the page itself)")
     }

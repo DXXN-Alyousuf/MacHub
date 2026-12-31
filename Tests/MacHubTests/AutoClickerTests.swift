@@ -123,7 +123,7 @@ final class ClickRig {
     #expect(rig.registered == 0)
     #expect(rig.prompts == 1)
     #expect(rig.clicks.isEmpty)
-    #expect(rig.lastToast == "Mac Hub needs Accessibility to click")
+    #expect(rig.lastToast == "Mac Hub isn’t allowed to click yet. See Settings → Permissions")
     #expect(rig.said.last?.1 == false)
 }
 

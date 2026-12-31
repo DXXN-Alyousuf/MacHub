@@ -47,7 +47,7 @@ enum ClipboardActions {
         Task {
             do {
                 if try await FocusedAppIntegration(keepsCopy: true).deliver(clean, to: target) == .copiedForManualPaste {
-                    Toast.show("Copied. Press ⌘V to paste", ok: true)
+                    Toast.show(AXIsProcessTrusted() ? "Copied. Press ⌘V to paste" : "Copied. Press ⌘V, or allow pasting in Settings → Permissions", ok: true)
                 }
             } catch { Toast.show("Couldn't write the clipboard", ok: false) }
         }

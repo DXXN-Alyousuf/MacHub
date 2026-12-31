@@ -254,7 +254,7 @@ enum Toast {
             token += 1
             let mine = token
             guard !working else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (text.count > 45 ? 4 : 2.2)) {
                 guard mine == token else { return }
                 panel?.orderOut(nil)
                 panel = nil     // release the window while idle

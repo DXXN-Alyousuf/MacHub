@@ -12,7 +12,7 @@ enum Permission: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .accessibility: "Accessibility"
+        case .accessibility: Self.accessibilityPage().name
         case .screen: "Screen Recording"
         case .microphone: "Microphone"
         case .camera: "Camera"
@@ -35,6 +35,19 @@ enum Permission: String, CaseIterable, Identifiable {
         case .microphone: "Dictation."
         case .camera: "The Mirror tool."
         case .finder: "Opens the wheel for the files selected in Finder, empties the Trash and ejects disks."
+        }
+    }
+
+    /// How to allow it, when macOS doesn't make that clear by itself.
+    var steps: String? { self == .accessibility ? Self.accessibilityPage().steps : nil }
+
+    /// What System Settings calls the Accessibility permission. macOS renamed it in 27.0 and again in 27.3.
+    /// Since 27.3 macOS shows no question and adds no switch: people add the app to the list themselves.
+    static func accessibilityPage(on v: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> (name: String, steps: String?) {
+        switch (v.majorVersion, v.minorVersion) {
+        case (...26, _): ("Accessibility", nil)
+        case (27, ..<3): ("Device Control and Data Access", nil)
+        default: ("System & App Protection Override", "In System Settings, click +, choose Mac Hub, then Override (or Bypass) System Protections. Click OK on each warning, then Allow. Every app with this permission gets the same warnings. With Choose Apps, pasting and clicking may not work.")
         }
     }
 
@@ -121,7 +134,10 @@ struct PermissionRow: View {
             Image(systemName: permission.symbol).frame(width: 24).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(permission.title)
-                Text(permission.purpose).font(.caption).foregroundStyle(.secondary)
+                Text(permission.purpose).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if state != .allowed, let steps = permission.steps {
+                    Text(steps).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer()
             switch state {
