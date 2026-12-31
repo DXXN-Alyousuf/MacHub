@@ -130,7 +130,6 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
             self.ext = ext
             copyOnly = nil
             textView.isRichText = false
-            textView.font = ["", "txt", "text", "md", "markdown"].contains(ext) ? .systemFont(ofSize: 14) : .monospacedSystemFont(ofSize: 13, weight: .regular)
             textView.textColor = .textColor
             textView.string = text
         case .rich(let text, let attributes, let loses):
@@ -155,7 +154,15 @@ final class TextFileEditor: NSObject, FileEditor, NSTextViewDelegate {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.delegate = self
+        useTextSize()
         count()
+    }
+
+    /// For plain text and code. A document with styles has sizes of its own, and they are saved.
+    func useTextSize() {
+        guard !isRich else { return }
+        let size = FileSettings.shared.textSize
+        textView.font = ["", "txt", "text", "md", "markdown"].contains(ext) ? .systemFont(ofSize: size) : .monospacedSystemFont(ofSize: size - 1, weight: .regular)
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { steps }

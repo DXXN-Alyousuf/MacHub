@@ -9,6 +9,10 @@ import SwiftUI
     var copyOnly: String? { get }
     /// The ending of what it writes.
     var ext: String { get }
+    /// What the name of a copy gets.
+    var added: String { get }
+    /// What it is working on, or nil. Nothing is saved meanwhile.
+    var status: String? { get }
     /// Text has its own way back, with the Edit menu.
     var hasHistory: Bool { get }
     var canUndo: Bool { get }
@@ -25,6 +29,8 @@ import SwiftUI
 }
 
 extension FileEditor {
+    var added: String { " (edited)" }
+    var status: String? { nil }
     var hasHistory: Bool { true }
     var canUndo: Bool { false }
     var canRedo: Bool { false }

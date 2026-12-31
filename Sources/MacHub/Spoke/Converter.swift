@@ -211,17 +211,21 @@ enum Converter {
 
     /// Where the converters write, while they are at work.
     @TaskLocal static var place: URL?
+    /// Where the file goes then, if that isn't beside the original.
+    @TaskLocal private static var goal: URL?
 
     /// What is made only comes to stand beside the original when it is complete. Whatever goes wrong before that, even quitting, leaves nothing half made there.
-    static func convert(_ input: URL, to target: String) throws -> [URL] {
+    static func convert(_ input: URL, to target: String, into folder: URL? = nil) throws -> [URL] {
         if place != nil { return try make(input, target) }
-        let fm = FileManager.default, dir = input.deletingLastPathComponent()
+        let fm = FileManager.default, dir = folder ?? input.deletingLastPathComponent()
         guard fm.fileExists(atPath: input.path) else { throw Failure(message: "\(input.lastPathComponent) isn't there any more") }
         guard fm.isReadableFile(atPath: input.path) else { throw Failure(message: "Mac Hub isn't allowed to read \(input.lastPathComponent)") }
+        guard fm.fileExists(atPath: dir.path) else { throw Failure(message: "The folder “\(dir.lastPathComponent)” isn't there any more. Choose another one in Settings") }
         guard access(dir.path, W_OK) == 0 else { throw Failure(message: "Mac Hub can't write into the folder “\(dir.lastPathComponent)”") }
-        let work = try DataDocs.tempDir(beside: input)
+        // On the disk where the file goes, so that moving it there is one step.
+        let work = try DataDocs.tempDir(beside: folder ?? input)
         defer { try? fm.removeItem(at: work) }
-        let made = try $place.withValue(work) { try make(input, target) }
+        let made = try $goal.withValue(folder) { try $place.withValue(work) { try make(input, target) } }
         /// The name was free when it was chosen. In the meantime another file can have taken it.
         func move(_ file: URL) throws -> URL {
             guard file.deletingLastPathComponent().standardizedFileURL.path == work.standardizedFileURL.path else { return file }
@@ -487,16 +491,20 @@ enum Converter {
     }
 
     /// How thick a drawing becomes in 3D, and how long its longer side if the file doesn't say, in millimetres.
-    static let solidThickness = 3.0, solidSide = 100.0
+    struct SolidSize {
+        static let thicknessKey = "stlThickness", sideKey = "stlSide", thicknesses = 0.2...50.0, sides = 5.0...1000.0
+        var thickness = 3.0, side = 100.0
+    }
 
     /// A drawing as a plate, for 3D printing.
     private static func svgToSTL(_ img: NSImage, _ data: Data, _ input: URL) throws -> URL {
+        let solid = SolidSize(.standard)
         let cg = try rasterize(img, opaque: false, longest: 2048), w = cg.width, h = cg.height, row = cg.bytesPerRow
         guard let raw = cg.dataProvider?.data as Data?, raw.count >= row * (h - 1) + w * 4 else { throw Failure(message: "Couldn't render image") }
         let rgba = raw.withUnsafeBytes { raw in (0..<h).flatMap { raw[$0 * row..<$0 * row + w * 4] } }
         let (ink, level) = Solid.ink(rgba, w, h), size = Solid.size(svg: data)
-        let mesh = try Solid.mesh(ink: ink, width: w, height: h, level: level, thickness: solidThickness) { drawn in
-            size.x > 0 ? size.x / Double(w) : size.y > 0 ? size.y / Double(h) : solidSide / max(drawn.x, drawn.y)
+        let mesh = try Solid.mesh(ink: ink, width: w, height: h, level: level, thickness: solid.thickness) { drawn in
+            size.x > 0 ? size.x / Double(w) : size.y > 0 ? size.y / Double(h) : solid.side / max(drawn.x, drawn.y)
         }
         guard let mesh else { throw Failure(message: "\(input.lastPathComponent) has too many details for a 3D model") }
         let out = outputURL(for: input, ext: "stl")
@@ -594,7 +602,7 @@ enum Converter {
     /// A name that nothing in `dir` has. While a converter is at work, the file itself goes into its folder.
     private static func free(_ dir: URL, _ base: String, _ ext: String) -> URL {
         guard let place else { return uniqueURL(dir: dir, base: base, ext: ext) }
-        return uniqueURL(dir: place, base: base, ext: ext, besides: dir)
+        return uniqueURL(dir: place, base: base, ext: ext, besides: goal ?? dir)
     }
 
     /// A name can have 255 bytes, and the tools that write need some of them for a name of their own in the meantime. A longer one loses the end of its first part, and keeps what was added, such as " (converted)".
@@ -615,5 +623,14 @@ enum Converter {
         var n = 2
         while fm.fileExists(atPath: url.path) || besides.map({ fm.fileExists(atPath: $0.appendingPathComponent(url.lastPathComponent).path) }) == true { url = make("\(base) \(n)"); n += 1 }
         return url
+    }
+}
+
+extension Converter.SolidSize {
+    /// As chosen in Settings. Anything that makes no sense there counts as not chosen.
+    init(_ store: UserDefaults) {
+        let t = store.double(forKey: Self.thicknessKey), s = store.double(forKey: Self.sideKey)
+        if Self.thicknesses.contains(t) { thickness = t }
+        if Self.sides.contains(s) { side = s }
     }
 }

@@ -79,7 +79,7 @@ import AppKit
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if FileDesk.shared.changed || FileDesk.shared.saving, !leavingFiles {
+        if FileDesk.shared.unsaved || FileDesk.shared.saving, !leavingFiles {
             // Saving takes a moment, so quitting starts again after it. "Don't Save" is only meant for this time: something else may still stop it.
             DispatchQueue.main.async {
                 FileDesk.shared.leave { [self] in
@@ -90,7 +90,6 @@ import AppKit
             }
             return .terminateCancel
         }
-        guard BackgroundEditor.shared.mayDiscard() else { return .terminateCancel }
         guard ActionRunner.jobs > 0 else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Mac Hub is still working"
@@ -104,7 +103,7 @@ import AppKit
 
     /// "Open With" in Finder, or a file dropped on the app.
     func application(_ application: NSApplication, open urls: [URL]) {
-        DispatchQueue.main.async { FileDesk.shared.show(urls.filter(\.isFileURL), as: .view) }
+        DispatchQueue.main.async { FileDesk.shared.show(urls.filter(\.isFileURL)) }
     }
 
     func registerFinderHotKey() {

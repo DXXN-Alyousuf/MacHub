@@ -50,7 +50,7 @@ enum Tools {
         case "pasteOneLine": MainActor.assumeIsolated { ClipboardActions.paste(oneLine: true) }
         case "screenText": MainActor.assumeIsolated { ScrollShot.shared.begin(.text) }
         case "autoClicker": MainActor.assumeIsolated { AutoClicker.shared.toggle(params: params) }
-        case "backgroundEditor": MainActor.assumeIsolated { BackgroundEditor.shared.show() }
+        case "backgroundEditor": MainActor.assumeIsolated { FileDesk.shared.cutOut() }
         case "fileDesk": MainActor.assumeIsolated { FileDesk.shared.show() }
         default: Toast.show("Unknown tool “\(name)”", ok: false)
         }

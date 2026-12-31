@@ -131,7 +131,7 @@ enum ActionRunner {
         case "open":
             urls.forEach { NSWorkspace.shared.open($0) }
         case "viewAndEdit":
-            MainActor.assumeIsolated { FileDesk.shared.show(urls, as: .view) }
+            MainActor.assumeIsolated { FileDesk.shared.show(urls) }
         case "terminal":
             let dir = urls[0].hasDirectoryPath ? urls[0] : urls[0].deletingLastPathComponent()
             shell("/usr/bin/open", ["-a", "Terminal", dir.path])
@@ -165,8 +165,7 @@ enum ActionRunner {
                 errors.isEmpty ? "Removed background from \(plural(made))" : errors[0]
             }
         case "editBackground":
-            MainActor.assumeIsolated { BackgroundEditor.shared.show(urls[0]) }
-            if urls.count > 1 { Toast.show("Opened the first of \(urls.count) pictures") }
+            MainActor.assumeIsolated { FileDesk.shared.cutOut(urls) }
         case "resizeImage":
             let size = wedge.params?["size"] ?? "50%"
             background(urls) { u in _ = try ImageTools.resize(u, to: size); return 1 } done: { made, errors in

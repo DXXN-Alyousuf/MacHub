@@ -4,7 +4,7 @@ import CoreImage
 import Vision
 
 /// Cuts the subject out of an image with Vision's foreground mask (macOS 14+). Writes "<name> (no background).png".
-/// This is the one-click action; BackgroundEditor is the window. Both use Cutout.
+/// This is the one-click action. The photo editor has the same with a brush and new backgrounds. Both use Cutout.
 enum BackgroundRemoval {
     static func remove(_ input: URL) throws -> URL {
         let cutout = Cutout(try ImageTools.picture(input))
@@ -28,7 +28,7 @@ enum BackgroundRemoval {
 }
 
 /// One brush stroke, in pixels of the picture with the origin at the bottom left, so it fits every size the picture is drawn at.
-struct Stroke {
+struct Stroke: Equatable {
     var points: [CGPoint]
     var width: CGFloat
     /// Brings the picture back; otherwise it erases.
@@ -47,7 +47,7 @@ enum Backdrop {
 }
 
 /// One picture with the subjects Vision found in it. Masks are grey pictures: white stays, black goes.
-/// Vision's part (`findSubjects` and `mask`) is not thread-safe: the editor calls it from one queue. The rest only reads the picture.
+/// Vision's part (`findSubjects` and `mask`) is not thread-safe: the photo editor calls it from one queue. The rest only reads the picture.
 final class Cutout {
     let picture: CGImage
     private(set) var subjects = IndexSet()
@@ -151,10 +151,15 @@ final class Cutout {
 
     // MARK: Pictures
 
-    /// The finished picture at full size.
-    func render(mask: CGImage, on backdrop: Backdrop) throws -> CGImage {
+    /// The finished picture. With `ghost`, what was cut away still shows a little.
+    func render(mask: CGImage, on backdrop: Backdrop, ghost: Bool = false) throws -> CGImage {
         let ctx = try canvas(picture.width, picture.height), all = CGRect(origin: .zero, size: size)
         try paint(backdrop, mask: mask, in: ctx, all)
+        if ghost {
+            ctx.setAlpha(0.35)
+            ctx.draw(picture, in: all)
+            ctx.setAlpha(1)
+        }
         ctx.clip(to: all, mask: mask)
         ctx.draw(picture, in: all)
         return try ctx.image()
@@ -170,13 +175,7 @@ final class Cutout {
         return try ctx.image()
     }
 
-    /// Only the new background, as large as `mask`, or nil when there is none.
-    func backdrop(_ backdrop: Backdrop, mask: CGImage) throws -> CGImage? {
-        if backdrop.isClear { return nil }
-        let ctx = try canvas(mask.width, mask.height)
-        try paint(backdrop, mask: mask, in: ctx, CGRect(x: 0, y: 0, width: mask.width, height: mask.height))
-        return try ctx.image()
-    }
+    private static let engine = CIContext()
 
     private func paint(_ backdrop: Backdrop, mask: CGImage, in ctx: CGContext, _ all: CGRect) throws {
         switch backdrop {
@@ -219,7 +218,7 @@ final class Cutout {
         let sigma = max(all.width, all.height) * (0.004 + 0.036 * min(max(amount, 0), 1))
         // Next to the subject the blur has only half the light. Dividing by the opacity gives it back.
         let result = rest.clampedToExtent().applyingGaussianBlur(sigma: sigma).unpremultiplyingAlpha().settingAlphaOne(in: all).cropped(to: all)
-        return CIContext().createCGImage(result, from: all, format: .RGBA8, colorSpace: Self.space(of: picture))
+        return engine.createCGImage(result, from: all, format: .RGBA8, colorSpace: Self.space(of: picture))
     }
 
     // MARK: Drawing areas
@@ -252,7 +251,7 @@ final class Cutout {
 }
 
 extension CGContext {
-    fileprivate func image() throws -> CGImage {
+    func image() throws -> CGImage {
         guard let image = makeImage() else { throw Cutout.failure }
         return image
     }

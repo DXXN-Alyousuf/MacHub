@@ -121,3 +121,90 @@ struct ClipboardPane: View {
         .onAppear { ui.autoLinks = ClipboardWatcher.cleanLinks; ui.autoTidy = ClipboardWatcher.tidyText }
     }
 }
+
+/// Settings → File Editor & Viewer.
+struct FilesPane: View {
+    @Bindable var files = FileSettings.shared
+
+    var body: some View {
+        Page(title: "File Editor & Viewer") {
+            Card(title: "Opening", symbol: "doc") {
+                Choice(title: Setting.openIn.title, selection: $files.edits) {
+                    Text("View").tag(false)
+                    Text("Edit").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .setting(.openIn)
+                About(.openIn)
+                Toggle(Setting.recentFiles.title, isOn: $files.recents).setting(.recentFiles)
+                About(.recentFiles)
+                Button("Clear Recent Files") { FileDesk.shared.forgetRecents() }.disabled(FileDesk.shared.recents.isEmpty)
+            }
+            Card(title: "Saving", symbol: "square.and.arrow.down") {
+                Choice(title: Setting.saveCopies.title, selection: $files.copies) {
+                    Text("In the file itself").tag(false)
+                    Text("In a copy beside it").tag(true)
+                }
+                .setting(.saveCopies)
+                About(.saveCopies)
+            }
+            Card(title: "Converting", symbol: "arrow.triangle.2.circlepath") {
+                LabeledContent(Setting.convertTo.title) {
+                    HStack {
+                        Text(files.folder?.lastPathComponent ?? "Beside the original").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(files.folder?.path ?? "")
+                        if files.folder != nil { Button("Beside the Original") { files.folder = nil } }
+                        Button("Choose a Folder…") { chooseFolder() }
+                    }
+                }
+                .setting(.convertTo)
+                About(.convertTo)
+                Millimetres(title: Setting.stlThickness.title, value: $files.thickness, range: Converter.SolidSize.thicknesses, step: 0.5).setting(.stlThickness)
+                Millimetres(title: Setting.stlSide.title, value: $files.side, range: Converter.SolidSize.sides, step: 10).setting(.stlSide)
+                About(.stlSide)
+            }
+            Card(title: "Text", symbol: "textformat.size") {
+                LabeledContent(Setting.textSize.title) {
+                    Stepper(value: $files.textSize, in: 9...36) { Text("\(Int(files.textSize)) pt").monospacedDigit() }
+                }
+                .setting(.textSize)
+                About(.textSize)
+            }
+            Card(title: "Photo background", symbol: "person.and.background.dotted") {
+                Choice(title: Setting.cutOut.title, selection: $files.fill) {
+                    ForEach([PhotoBackground.Fill.none, .colour, .blur], id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .setting(.cutOut)
+                if files.fill == .colour { LabeledContent("Colour") { ColourWell(title: "Colour", colour: files.colour) { files.colour = $0 }.labelsHidden() } }
+                About(.cutOut)
+            }
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = files.folder
+        if panel.runModal() == .OK, let url = panel.url { files.folder = url }
+    }
+}
+
+/// A length that can be typed. What is out of range becomes the nearest that is in it.
+private struct Millimetres: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>, step: Double
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 4) {
+                TextField(title, value: Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) }), format: .number.precision(.fractionLength(0...2)))
+                    .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 64)
+                Text("mm").foregroundStyle(.secondary)
+                Stepper(title, value: $value, in: range, step: step).labelsHidden()
+            }
+        } label: { Text(title).accessibilityHidden(true) }      // the field says it
+    }
+}

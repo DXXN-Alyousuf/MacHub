@@ -433,7 +433,7 @@ final class PDFEditor: NSObject, FileEditor {
             }
             Card(title: "Hide", symbol: "eye.slash") {
                 Toggle(isOn: Binding(get: { editor.tool == .blackOut }, set: { editor.tool = $0 ? .blackOut : .select })) { Text("Black Out") }.toggleStyle(.button)
-                Hint("Drag over what nobody should see. When you save, that page becomes a picture, so the words under the box are really gone from the file. The bookmarks to that page, and the title and author of the PDF, go too. The version before goes to the Trash with the words still in it: empty the Trash if nobody should find it.")
+                Hint("Drag over what nobody should see. When you save, that page becomes a picture, so the words under the box are really gone from the file. The bookmarks to that page, and the title and author of the PDF, go too. " + (FileDesk.shared.copies ? "Your changes go into a copy: the original still has the words in it." : "The version before goes to the Trash with the words still in it: empty the Trash if nobody should find it."))
             }
         }
     }

@@ -54,7 +54,7 @@ import Testing
     }
 
     @Test func everyPageIsInTheSidebarOnce() {
-        let all: [SettingsPane] = [.wheels, .shelf, .general, .menu, .dictation, .capture, .clipboard, .permissions, .whatsNew]
+        let all: [SettingsPane] = [.wheels, .shelf, .fileDesk, .general, .menu, .dictation, .capture, .clipboard, .permissions, .whatsNew]
         #expect(SettingsPane.pages.count == all.count && Set(SettingsPane.pages) == Set(all))
         let settings = Setting.all(wheels)
         #expect(Set(settings).count == settings.count)

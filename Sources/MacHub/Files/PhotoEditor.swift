@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import Vision
 
-/// Crop, turn, adjust, draw on and hide parts of a photo.
+/// Crop, turn, adjust, draw on and hide parts of a photo, and take its background away.
 @MainActor @Observable
 final class PhotoEditor: FileEditor {
     struct Loaded: @unchecked Sendable {
@@ -11,7 +12,11 @@ final class PhotoEditor: FileEditor {
         let copyOnly: String?, ext: String
     }
 
-    enum Tool: Hashable { case none, crop, mark(PhotoMark.Kind) }
+    enum Tool: Hashable {
+        case none, crop, select, erase, keep, mark(PhotoMark.Kind)
+        /// Only for a photo without its background.
+        var cuts: Bool { [.select, .erase, .keep].contains(self) }
+    }
     enum Ratio: String, CaseIterable {
         case free = "Free", original = "Original", square = "1:1", four = "4:3", three = "3:2", wide = "16:9"
         func value(_ size: CGSize) -> CGFloat? {
@@ -26,17 +31,19 @@ final class PhotoEditor: FileEditor {
         }
     }
 
-    let copyOnly: String?
-    let ext: String
     private(set) var edit = PhotoEdit()
-    var tool = Tool.none { didSet { if (tool == .crop) != (oldValue == .crop) { draw() }; revision += 1 } }
+    /// Cropping shows the whole photo, and Keep shows what was cut away.
+    var tool = Tool.none { didSet { if (tool == .crop) != (oldValue == .crop) || (tool == .keep) != (oldValue == .keep) { draw() }; revision += 1 } }
     var ratio = Ratio.free { didSet { if ratio != .free { change { $0.crop = fitted($0.crop) } } } }
     var colour = Color.red
     /// In thousandths of the longer side.
     var thickness = 5.0
     var words = ""
+    /// In points on the screen, so zooming in makes it finer.
+    var brush = 40.0
+    private(set) var subjects: [Int] = []
     private(set) var shown: CGImage?
-    private(set) var searching = false
+    private(set) var status: String?
     /// Goes up when the canvas has something new to draw.
     private(set) var revision = 0
     private var history = History<(old: PhotoEdit, new: PhotoEdit)>()
@@ -45,13 +52,26 @@ final class PhotoEditor: FileEditor {
     @ObservationIgnored private let source: URL
     /// As it was when a slider was taken.
     @ObservationIgnored private var before: PhotoEdit?
+    /// The last step only chose a colour, and the next colour becomes a part of it.
+    @ObservationIgnored private var colouring = false
     @ObservationIgnored private var drawing = false
     @ObservationIgnored private var drawAgain = false
     @ObservationIgnored private let queue = DispatchQueue(label: "local.machub.photo-editor", qos: .userInitiated)
     @ObservationIgnored private lazy var view = PhotoCanvas(self)
+    @ObservationIgnored private lazy var cutter = PhotoCutter(loaded.full)
 
+    var copyOnly: String? { edit.background.on ? "The cut-out goes into a new file. The photo stays as it is." : loaded.copyOnly }
+    /// See-through pictures need PNG.
+    var ext: String { edit.background.on ? BackgroundRemoval.format(clear: edit.background.backdrop.isClear).ext : loaded.ext }
+    var added: String { edit.background.on ? BackgroundRemoval.name("", clear: edit.background.backdrop.isClear) : " (edited)" }
     var size: CGSize { CGSize(width: loaded.full.width, height: loaded.full.height) }
-    var version: Int { history.version }
+    /// A photo that is as it came in has nothing to save, also after "Put It Back". Writing it again would only make it worse.
+    var version: Int { untouched ? 0 : history.version }
+    private var untouched: Bool {
+        var plain = edit
+        if !plain.background.on { plain.background = PhotoBackground() }
+        return plain == PhotoEdit()
+    }
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
 
@@ -87,8 +107,6 @@ final class PhotoEditor: FileEditor {
     init(_ loaded: Loaded, source: URL) {
         self.loaded = loaded
         self.source = source
-        copyOnly = loaded.copyOnly
-        ext = loaded.ext
         shown = loaded.small
     }
 
@@ -98,14 +116,23 @@ final class PhotoEditor: FileEditor {
     func change(_ how: (inout PhotoEdit) -> Void) {
         let old = edit
         how(&edit)
+        colouring = false
         if edit != old { history.add((old, edit)); draw() }
     }
 
-    func undo() { if let step = history.undo() { edit = step.old; draw() } }
-    func redo() { if let step = history.redo() { edit = step.new; draw() } }
+    func undo() { if before == nil, let step = history.undo() { go(to: step.old) } }
+    func redo() { if before == nil, let step = history.redo() { go(to: step.new) } }
+
+    private func go(to state: PhotoEdit) {
+        edit = state
+        colouring = false
+        if tool.cuts, !edit.background.on { tool = .none }
+        draw()
+    }
 
     /// While a slider moves, only the picture follows. Letting go makes one step of it.
     func slide(_ on: Bool) {
+        colouring = false
         if on { before = before ?? edit; return }
         guard let old = before else { return }
         before = nil
@@ -123,14 +150,17 @@ final class PhotoEditor: FileEditor {
     private func draw() {
         if drawing { drawAgain = true; return }
         drawing = true
-        let edit = edit, loaded = loaded, size = size, cropped = tool != .crop
+        let edit = edit, loaded = loaded, size = size, cropped = tool != .crop, ghost = tool == .keep, cutter = edit.background.on ? cutter : nil
         queue.async { [weak self] in
-            let made = try? edit.render(loaded.small, full: size, cropped: cropped)
+            let made = Result { try edit.render(loaded.small, full: size, cropped: cropped, cut: cutter.map { cutter in { try cutter.draw(edit.background, from: $0, ghost: ghost) } }) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.drawing = false
-                    if let made { self.shown = made }
+                    switch made {
+                    case .success(let picture): self.shown = picture
+                    case .failure(let error): Toast.show(error.localizedDescription, ok: false)
+                    }
                     self.shownCrop = cropped ? edit.crop : PhotoEdit.whole
                     self.revision += 1
                     if self.drawAgain { self.drawAgain = false; self.draw() }
@@ -140,6 +170,150 @@ final class PhotoEditor: FileEditor {
     }
     /// The part of the picture that `shown` has.
     @ObservationIgnored private(set) var shownCrop = PhotoEdit.whole
+
+    /// The finished picture at full size. Not for the main thread or the editor's own queue.
+    private var finished: () throws -> CGImage {
+        let edit = edit, loaded = loaded, size = size, queue = queue
+        guard edit.background.on else { return { try edit.render(loaded.full, full: size) } }
+        let cutter = cutter, chosen = edit.background.chosen
+        return {
+            let mask = try queue.sync { try cutter.mask(of: chosen) }
+            return try edit.render(loaded.full, full: size) { try cutter.finish(edit.background, from: $0, mask: mask) }
+        }
+    }
+
+    // MARK: Background
+
+    /// `then` comes after the photo has lost its background.
+    func removeBackground(then: @escaping () -> Void = {}) {
+        guard status == nil else { return }
+        if edit.background != PhotoBackground() {      // as it was before it was put back
+            change { $0.background.on = true }
+            tool = .select
+            return
+        }
+        status = "Finding the subject…"
+        let cutter = cutter
+        queue.async { [weak self] in
+            let found = cutter.findSubjects()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.status = nil
+                    self.subjects = Array(found)
+                    let settings = FileSettings.shared
+                    self.change { $0.background = PhotoBackground(on: true, chosen: found, fill: settings.fill, colour: settings.colour) }
+                    self.tool = found.isEmpty ? .keep : .select
+                    then()
+                }
+            }
+        }
+    }
+
+    func putBackgroundBack() {
+        change { $0.background.on = false }
+        if tool.cuts { tool = .none }
+    }
+
+    func toggle(_ subject: Int) {
+        change { if $0.background.chosen.contains(subject) { $0.background.chosen.remove(subject) } else { $0.background.chosen.insert(subject) } }
+    }
+
+    /// Takes a pixel of the view. A lone subject stays: without it there would be nothing left.
+    func click(at p: CGPoint) {
+        let p = p.applying(edit.geometry(size).map.inverted())
+        if subjects.count > 1, let subject = cutter.subject(at: CGPoint(x: p.x / size.width, y: p.y / size.height)) { toggle(subject) }
+    }
+
+    /// Where the number of a subject goes, in pixels of the view.
+    func middle(of subject: Int) -> CGPoint? {
+        cutter.middle(of: subject).map { CGPoint(x: $0.x * size.width, y: $0.y * size.height).applying(edit.geometry(size).map) }
+    }
+
+    /// Points and widths are in pixels of the view. The stroke belongs to the photo as it is in the file, so it stays on its place when that is turned later.
+    func beginStroke(at p: CGPoint, width: CGFloat) {
+        let map = edit.geometry(size).map
+        slide(true)
+        edit.background.strokes.append(Stroke(points: [p.applying(map.inverted())], width: width / hypot(map.a, map.b), keeps: tool == .keep))
+        draw()
+    }
+    func continueStroke(to p: CGPoint) {
+        guard before != nil, let last = edit.background.strokes.indices.last else { return }
+        edit.background.strokes[last].points.append(p.applying(edit.geometry(size).map.inverted()))
+        draw()
+    }
+    func endStroke() { slide(false) }
+
+    func use(_ fill: PhotoBackground.Fill) {
+        if fill == .picture, edit.background.other == nil { chooseOther() } else { change { $0.background.fill = fill } }
+    }
+
+    func chooseOther() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let url = panel.url else { revision += 1; return }      // the control goes back to what it was
+        status = "Opening…"
+        queue.async { [weak self] in
+            let picture = Result { try ImageTools.picture(url) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.status = nil
+                    self.revision += 1
+                    switch picture {
+                    case .success(let picture): self.change { $0.background.other = .init(picture: picture, name: url.lastPathComponent); $0.background.fill = .picture }
+                    case .failure(let error): Toast.show(error.localizedDescription, ok: false)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The colour panel sends one after another while the pointer moves in it. They are one step.
+    func recolour(_ new: [CGFloat]) {
+        let old = colouring ? history.undo()?.old ?? edit : edit
+        edit.background.colour = new
+        history.add((old, edit))
+        colouring = true
+        draw()
+    }
+
+    /// Copying and dragging out keep the work too, so the window can be closed after them without a question.
+    func copy() {
+        guard status == nil else { return }
+        status = "Copying…"
+        ActionRunner.jobs += 1
+        let finished = finished, version = version
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let png = Result { () throws -> Data in
+                guard let png = NSBitmapImageRep(cgImage: try finished()).representation(using: .png, properties: [:]) else { throw Cutout.failure }
+                return png
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    ActionRunner.jobs -= 1
+                    self?.status = nil
+                    switch png {
+                    case .success(let png):
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setData(png, forType: .png)
+                        Toast.show("Cut-out copied")
+                        if let self { FileDesk.shared.mayLeave(self, version) }
+                    case .failure(let error): Toast.show(error.localizedDescription, ok: false)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The finished photo for a drag to another app or a folder.
+    var promise: NSFilePromiseProvider? {
+        guard status == nil, edit.background.on, let write = try? output() else { return nil }
+        let version = version
+        return PhotoPromise.provider(source.deletingPathExtension().lastPathComponent + added + "." + ext, write: write) { [weak self] in
+            if let self { FileDesk.shared.mayLeave(self, version) }
+        }
+    }
 
     // MARK: Crop
 
@@ -160,9 +334,8 @@ final class PhotoEditor: FileEditor {
 
     /// A mark that starts at a point of the view, in pixels of the full picture.
     func newMark(_ kind: PhotoMark.Kind, at p: CGPoint) -> PhotoMark {
-        let c = NSColor(colour).usingColorSpace(.sRGB) ?? .red
-        return PhotoMark(kind: kind, points: [p], place: edit.geometry(size).map.inverted(), colour: [c.redComponent, c.greenComponent, c.blueComponent],
-                         width: max(1, thickness / 1000 * max(size.width, size.height)), text: kind == .text ? words : "")
+        PhotoMark(kind: kind, points: [p], place: edit.geometry(size).map.inverted(), colour: ColourWell.parts(colour),
+                  width: max(1, thickness / 1000 * max(size.width, size.height)), text: kind == .text ? words : "")
     }
 
     func add(_ mark: PhotoMark) {
@@ -172,16 +345,20 @@ final class PhotoEditor: FileEditor {
     }
 
     func hide(_ what: String) {
-        guard !searching else { return }
-        searching = true
-        let picture = loaded.full, size = size
+        guard status == nil else { return }
+        status = "Looking for \(what)…"
+        let picture = loaded.full, size = size, background = edit.background, cutter = background.on ? cutter : nil
         queue.async { [weak self] in
             let request: VNImageBasedRequest = what == "faces" ? VNDetectFaceRectanglesRequest() : VNRecognizeTextRequest()
-            let found = Result { try PhotoEdit.find(request, in: picture, full: size, as: what == "faces" ? .blocks : .cover) }
+            let found = Result {
+                // Not in what was cut away, or there would be marks around nothing.
+                let left = try cutter.map { try $0.finish(background, from: picture, mask: try $0.mask(of: background.chosen)) } ?? picture
+                return try PhotoEdit.find(request, in: left, full: size, as: what == "faces" ? .blocks : .cover)
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.searching = false
+                    self.status = nil
                     switch found {
                     case .success(let marks) where !marks.isEmpty: self.change { $0.marks += marks }
                     case .success: Toast.show("No \(what) found", ok: false)
@@ -193,17 +370,18 @@ final class PhotoEditor: FileEditor {
     }
 
     func output() throws -> (URL) throws -> Void {
-        let edit = edit, loaded = loaded, size = size, source = source
-        return { try PhotoEdit.write(try edit.render(loaded.full, full: size), like: source, to: $0) }
+        let finished = finished, source = source, cut = edit.background.on, uti = BackgroundRemoval.format(clear: edit.background.backdrop.isClear).uti
+        // A cut-out is a new picture, without the date and the place of the photo.
+        return { cut ? try ImageTools.encode(try finished(), uti: uti, to: $0, quality: 0.92) : try PhotoEdit.write(try finished(), like: source, to: $0) }
     }
 
     // MARK: Views
 
-    var canvas: AnyView { AnyView(CanvasView(view: view, revision: revision, tool: tool)) }
+    var canvas: AnyView { AnyView(CanvasView(view: view, revision: revision, tool: tool, brush: brush)) }
     var panel: AnyView { AnyView(Panel(editor: self)) }
 
     private struct CanvasView: NSViewRepresentable {
-        let view: PhotoCanvas, revision: Int, tool: Tool
+        let view: PhotoCanvas, revision: Int, tool: Tool, brush: Double
         func makeNSView(context: Context) -> PhotoCanvas { view }
         func updateNSView(_ view: PhotoCanvas, context: Context) { view.update() }
     }
@@ -212,6 +390,7 @@ final class PhotoEditor: FileEditor {
         @Bindable var editor: PhotoEditor
 
         var body: some View {
+            BackgroundCard(editor: editor, toggle: toggle)
             Card(title: "Crop and turn", symbol: "crop") {
                 HStack {
                     Toggle(isOn: toggle(.crop)) { Text("Crop") }.toggleStyle(.button)
@@ -264,9 +443,8 @@ final class PhotoEditor: FileEditor {
                 HStack {
                     Button("Hide Faces") { editor.hide("faces") }
                     Button("Hide Text") { editor.hide("text") }
-                    if editor.searching { ProgressView().controlSize(.small) }
                 }
-                Hint("Drag over what nobody should see. Black Out is the safe choice for passwords and numbers. Look over the result: finding faces and text can miss some. The photo from before goes to the Trash.")
+                Hint("Drag over what nobody should see. Black Out is the safe choice for passwords and numbers. Look over the result: finding faces and text can miss some. " + (FileDesk.shared.copies ? "The photo itself stays as it is, with everything in it." : "The photo from before goes to the Trash."))
             }
         }
 
@@ -276,10 +454,13 @@ final class PhotoEditor: FileEditor {
 }
 
 /// Shows the photo, and takes the pointer for cropping and drawing.
-final class PhotoCanvas: PictureCanvas {
+final class PhotoCanvas: PictureCanvas, NSDraggingSource {
     private unowned let editor: PhotoEditor
     private var mark: PhotoMark?
     private var grip: (x: Int, y: Int, start: CGPoint, crop: CGRect)?
+    /// Where the pointer went down with Select.
+    private var pressed: CGPoint?
+    private var painting = false
 
     init(_ editor: PhotoEditor) {
         self.editor = editor
@@ -298,12 +479,34 @@ final class PhotoCanvas: PictureCanvas {
         window?.invalidateCursorRects(for: self)
     }
 
-    override func resetCursorRects() { if editor.tool != .none { addCursorRect(bounds, cursor: .crosshair) } }
+    override func resetCursorRects() {
+        switch editor.tool {
+        case .none, .select: break
+        case .erase, .keep:
+            // A ring as large as the brush, black and white so that it shows on anything.
+            let size = editor.brush + 4
+            let ring = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+                for (inset, colour) in [(1.0, NSColor.black), (2.0, NSColor.white)] {
+                    colour.setStroke()
+                    NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset)).stroke()
+                }
+                return true
+            }
+            addCursorRect(bounds, cursor: NSCursor(image: ring, hotSpot: NSPoint(x: size / 2, y: size / 2)))
+        default: addCursorRect(bounds, cursor: .crosshair)
+        }
+    }
 
     /// From the canvas to pixels of the view of the full picture.
     private func pixel(_ p: CGPoint) -> CGPoint {
         let s = share(p), crop = editor.shownCrop, size = editor.edit.geometry(editor.size).size
         return CGPoint(x: (crop.minX + s.x * crop.width) * size.width, y: (crop.minY + s.y * crop.height) * size.height)
+    }
+
+    /// And back.
+    private func onCanvas(_ p: CGPoint) -> CGPoint {
+        let place = place, crop = editor.shownCrop, size = editor.edit.geometry(editor.size).size
+        return CGPoint(x: place.minX + (p.x / size.width - crop.minX) / crop.width * place.width, y: place.minY + (p.y / size.height - crop.minY) / crop.height * place.height)
     }
 
     private func cropOnCanvas(_ crop: CGRect) -> CGRect {
@@ -319,6 +522,22 @@ final class PhotoCanvas: PictureCanvas {
         ctx.draw(shown, in: place)
         if let mark { preview(mark, ctx, place) }
         if editor.tool == .crop, editor.shownCrop == PhotoEdit.whole { drawCrop(ctx, place) }
+        if editor.tool == .select, editor.subjects.count > 1 { drawNumbers(place) }
+    }
+
+    /// The same numbers as in the panel: blue is kept, grey is left out.
+    private func drawNumbers(_ place: CGRect) {
+        for subject in editor.subjects {
+            guard let middle = editor.middle(of: subject).map(onCanvas), place.contains(middle) else { continue }
+            (editor.edit.background.chosen.contains(subject) ? NSColor.controlAccentColor : NSColor(white: 0.35, alpha: 1)).setFill()
+            let circle = NSBezierPath(ovalIn: CGRect(x: middle.x - 13, y: middle.y - 13, width: 26, height: 26))
+            circle.fill()
+            NSColor.white.setStroke()
+            circle.lineWidth = 2
+            circle.stroke()
+            let text = NSAttributedString(string: "\(subject)", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: NSColor.white])
+            text.draw(at: CGPoint(x: middle.x - text.size().width / 2, y: middle.y - text.size().height / 2))
+        }
     }
 
     /// The mark while it is being drawn.
@@ -364,6 +583,10 @@ final class PhotoCanvas: PictureCanvas {
         let p = point(event)
         switch editor.tool {
         case .none: break
+        case .select: pressed = p
+        case .erase, .keep:
+            painting = true
+            editor.beginStroke(at: pixel(p), width: editor.brush * editor.shownCrop.width * editor.edit.geometry(editor.size).size.width / place.width)
         case .crop:
             guard editor.shownCrop == PhotoEdit.whole else { return }
             let box = cropOnCanvas(editor.edit.crop), near: CGFloat = 14
@@ -383,6 +606,12 @@ final class PhotoCanvas: PictureCanvas {
     override func mouseDragged(with event: NSEvent) {
         let p = point(event)
         if let grip { return dragCrop(grip, to: share(p)) }
+        if painting { return editor.continueStroke(to: pixel(p)) }
+        if let from = pressed {
+            guard hypot(p.x - from.x, p.y - from.y) > 4, place.contains(from) else { return }
+            pressed = nil
+            return dragOut(event, at: p)
+        }
         guard var moving = mark else { return }
         if moving.kind == .pen || moving.kind == .highlight { moving.points.append(pixel(p)) } else { moving.points = [moving.points[0], pixel(p)] }
         mark = moving
@@ -391,11 +620,27 @@ final class PhotoCanvas: PictureCanvas {
 
     override func mouseUp(with event: NSEvent) {
         if grip != nil { grip = nil; return editor.slide(false) }
+        if painting { painting = false; return editor.endStroke() }
+        if let from = pressed { pressed = nil; if place.contains(from) { editor.click(at: pixel(from)) }; return }
         guard let done = mark else { return }
         mark = nil
         editor.add(done)
         needsDisplay = true
     }
+
+    // MARK: Dragging out
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+
+    private func dragOut(_ event: NSEvent, at p: CGPoint) {
+        guard let promise = editor.promise, let shown = editor.shown else { return }
+        let scale = 180 / CGFloat(max(shown.width, shown.height)), size = NSSize(width: CGFloat(shown.width) * scale, height: CGFloat(shown.height) * scale)
+        let item = NSDraggingItem(pasteboardWriter: promise)
+        item.setDraggingFrame(CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), contents: NSImage(cgImage: shown, size: size))
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    // MARK: Cropping
 
     private func dragCrop(_ grip: (x: Int, y: Int, start: CGPoint, crop: CGRect), to p: CGPoint) {
         let dx = p.x - grip.start.x, dy = p.y - grip.start.y, old = grip.crop, least: CGFloat = 0.03

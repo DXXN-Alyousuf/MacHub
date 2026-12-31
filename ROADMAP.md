@@ -8,8 +8,8 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 
 - [ ] **Clipboard history.** The last things you copied, one click away. Passwords are left out.
 - [ ] **Share wheels.** Send a wheel to a friend as one file, and open theirs with a double-click.
-- [ ] **Background Editor: many pictures at once.** The same background for a whole batch.
-- [ ] **Background Editor: trim the edges.** Crop the picture to its subject.
+- [ ] **Photo backgrounds: many photos at once.** The same background for a whole batch.
+- [ ] **Photo backgrounds: trim the edges.** Crop the photo to its subject.
 - [ ] **File Editor: make a file fit.** Choose a size, such as 10 MB, and get the best picture or video that fits it.
 - [ ] **File Editor: collages, frames and watermarks.**
 - [ ] **More formats.** Kindle books (MOBI, AZW3), e-mails (EML, MSG), PowerPoint to PDF, and drawings (DXF).
@@ -29,16 +29,18 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
   - e-books (EPUB, FB2), comics (CBZ, CBR), fonts, YAML, TOML, OpenDocument, old Excel files, 3MF and GLB models, 7z and more archives
   - SVG to STL: a drawing becomes a plate 3 mm thick, ready for a 3D printer
 - [x] **Open a wheel the way you like.** A wheel can have any number of key combinations to hold while you drag. ⇧ and a drag goes straight to Convert. ⌘⇧ tapped together opens the wheel without a drag; other keys can be chosen in Settings
-- [x] **Background Editor.** A window that shows the cut-out before you save it. It is on the Tools and Images wheels:
+- [x] **Remove the background of a photo** in the File Editor & Viewer, and see the cut-out before you save it. Background Editor on the Tools and Images wheels goes straight there:
   - choose which people or things stay when there are several
   - erase and bring back parts with a brush
   - put a colour, a blur or another picture behind the subject
+  - crop, turn, adjust and draw on the same photo
   - save, copy or drag the result out; the original stays as it is
 - [x] "Remove Background" keeps photos from a phone the right way up
 - [x] The shortcut that opens a wheel closes it too, and so does the menu for the Tools wheels
 - [x] **A shortcut for the Tools wheels.** ⌃⌥E opens them, also when files are selected in Finder
 - [x] ⌃⌥W opens the wheel. The old ⌃⌥Space never arrived on Macs with two keyboard languages, because macOS switches the language with it. Keys that you chose yourself stay
 - [x] **Wheels have their own page in Settings**, with their keys, size and wheels.json. Settings warns about a shortcut that macOS uses itself
+- [x] **Settings for the File Editor & Viewer.** Files can open in Edit, and Save can always make a copy. Choose a folder for converted files, the size of STL models, the text size, and what is behind a cut-out at first
 - [x] **Search in Settings.** Type what you look for, such as "startup" or "hotkey", and click the result: its page opens at that setting. ⌘F goes to the search. The pages are in groups now
 
 ## 2.1.3

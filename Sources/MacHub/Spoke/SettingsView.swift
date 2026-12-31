@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 enum SettingsPane: Hashable {
     /// All wheels, or the page of one.
     case wheels, wheel(UUID)
-    case shelf
+    case shelf, fileDesk
     case general
     case menu, dictation, capture, clipboard, permissions, whatsNew
 }
@@ -52,6 +52,8 @@ struct SettingsView: View {
                 }
             case .shelf:
                 ShelfPane()
+            case .fileDesk:
+                FilesPane()
             case .general:
                 GeneralPane()
             case .menu:

@@ -163,6 +163,7 @@ if args.count == 3, args[1] == "--speech-helper" {
             switch args[j + 1] {
             case "wheels": ui.pane = .wheels
             case "shelf": ui.pane = .shelf
+            case "files": ui.pane = .fileDesk
             case "general": ui.pane = .general
             case "menu": ui.pane = .menu
             case "dictation": ui.pane = .dictation
@@ -229,32 +230,8 @@ if args.count == 3, args[1] == "--speech-helper" {
         catch { print("ERROR: \(error.localizedDescription)"); fflush(stdout); _exit(1) }
     }
     dispatchMain()
-} else if let i = args.firstIndex(of: "--render-editor"), args.count > i + 2 {
-    // Debug: draw the Background Editor with a photo in it to a PNG. Optional: --keep (the Keep brush), --blur or --colour (a new background), --dark
-    _ = NSApplication.shared
-    DispatchQueue.main.async {
-        let editor = BackgroundEditor.shared, win = editor.makeWindow()
-        win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
-        win.center()
-        win.orderFrontRegardless()
-        editor.open(URL(fileURLWithPath: args[i + 2]))
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
-            MainActor.assumeIsolated {
-                guard editor.small != nil || editor.file == nil else { return }
-                if args.contains("--keep") { editor.tool = .keep }
-                if args.contains("--blur") { editor.use(.blur) }
-                if args.contains("--colour") { editor.colour = .orange; editor.use(.colour) }
-                timer.invalidate()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    MainActor.assumeIsolated { picture(of: win, to: args[i + 1]) }
-                    exit(editor.small == nil ? 1 : 0)
-                }
-            }
-        }
-    }
-    NSApp.run()
 } else if let i = args.firstIndex(of: "--render-files"), args.count > i + 1 {
-    // Debug: draw the file window to a PNG. Optional: a file, --edit or --convert, --dark
+    // Debug: draw the file window to a PNG. Optional: a file, --edit or --convert, --dark, or --cut (without the background), with --keep (the brush), --blur or --colour
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
     DispatchQueue.main.async {
@@ -263,11 +240,16 @@ if args.count == 3, args[1] == "--speech-helper" {
         win.center()
         win.orderFrontRegardless()
         let file = args.count > i + 2 && !args[i + 2].hasPrefix("--") ? URL(fileURLWithPath: args[i + 2]) : nil
-        if let file { desk.open([file], as: args.contains("--edit") ? .edit : args.contains("--convert") ? .convert : .view) }
+        if args.contains("--cut") { desk.cut(file.map { [$0.standardizedFileURL] } ?? []) } else if let file { desk.open([file], as: args.contains("--edit") ? .edit : args.contains("--convert") ? .convert : .view) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
                 MainActor.assumeIsolated {
-                    guard desk.status == nil else { return }
+                    guard !desk.busy else { return }
+                    if let photo = desk.editor as? PhotoEditor {
+                        if args.contains("--keep") { photo.tool = .keep }
+                        if args.contains("--blur") { photo.use(.blur) }
+                        if args.contains("--colour") { photo.recolour([1, 0.6, 0]); photo.use(.colour) }
+                    }
                     timer.invalidate()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                         MainActor.assumeIsolated { picture(of: win, to: args[i + 1]) }

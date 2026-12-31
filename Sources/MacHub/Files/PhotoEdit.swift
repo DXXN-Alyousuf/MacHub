@@ -132,6 +132,7 @@ struct PhotoEdit: Equatable {
     /// All from -1 to 1, and sharpness from 0.
     var light = 0.0, contrast = 0.0, colour = 0.0, warmth = 0.0, shadows = 0.0, sharpness = 0.0
     var filter = Filter.none
+    var background = PhotoBackground()
     var marks: [PhotoMark] = []
 
     static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -206,12 +207,14 @@ struct PhotoEdit: Equatable {
     }
 
     /// The finished picture. `picture` may be smaller than the `full` size, which is what the marks are measured in.
-    func render(_ picture: CGImage, full: CGSize, cropped: Bool = true) throws -> CGImage {
+    /// `cut` takes the background away. It gets the changed colours, so that a new background keeps the colour that was chosen for it.
+    func render(_ picture: CGImage, full: CGSize, cropped: Bool = true, cut: ((CGImage) throws -> CGImage)? = nil) throws -> CGImage {
         let scale = CGFloat(picture.width) / full.width
-        let coloured = try coloured(picture), frame = CGRect(origin: .zero, size: full)
+        let coloured = try cut.map { try $0(try self.coloured(picture)) } ?? self.coloured(picture), frame = CGRect(origin: .zero, size: full)
+        let like = cut == nil ? picture : coloured      // a photo without its background is see-through, also when the file can't be
         var marked = coloured
         if !marks.isEmpty {
-            let ctx = try Self.canvas(picture.width, picture.height, like: picture)
+            let ctx = try Self.canvas(picture.width, picture.height, like: like)
             ctx.draw(coloured, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
             ctx.scaleBy(x: scale, y: scale)
             // Blocks are made of what is there by then, with the marks before them.
@@ -223,7 +226,7 @@ struct PhotoEdit: Equatable {
         if map == .identity, crop == Self.whole { return marked }
         let part = CGRect(x: (crop.minX * size.width * scale).rounded(), y: (crop.minY * size.height * scale).rounded(),
                           width: max(1, (crop.width * size.width * scale).rounded()), height: max(1, (crop.height * size.height * scale).rounded()))
-        let ctx = try Self.canvas(Int(part.width), Int(part.height), like: picture)
+        let ctx = try Self.canvas(Int(part.width), Int(part.height), like: like)
         if angle == 0, scale == 1 { ctx.interpolationQuality = .none }      // only whole pixels move
         ctx.translateBy(x: -part.minX, y: -part.minY)
         ctx.scaleBy(x: scale, y: scale)

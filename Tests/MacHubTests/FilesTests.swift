@@ -465,6 +465,7 @@ extension TextEditingTests {
         let doc = PDFDocument()
         for i in 0..<3 { doc.insert(PDFPage(image: NSImage(cgImage: Sample.picture(100 + i * 10, 50), size: NSSize(width: 100 + i * 10, height: 50)))!, at: i) }
         let editor = PDFEditor(doc, ext: "pdf"), start = editor.version
+        defer { editor.close() }      // as the window does: PDFKit answers a turned page a moment later, and crashes if the view is gone and the pages are not
         func widths() -> [Int] { editor.rows.map { Int($0.page.bounds(for: .mediaBox).width.rounded()) } }
         editor.move(IndexSet(integer: 0), 3)
         #expect(widths() == [110, 120, 100])
@@ -648,5 +649,138 @@ extension ImageTools {
         for item in desk.items { desk.close(item) }
         #expect(desk.items.isEmpty && desk.current == nil && desk.editor == nil)
         desk.forgetRecents()
+    }
+    private func empty(_ desk: FileDesk) {
+        if let editor = desk.editor { desk.mayLeave(editor, editor.version) }      // or it asks, and nobody answers
+        for item in desk.items { desk.close(item) }
+        desk.forgetRecents()
+    }
+
+    /// As from the wheel: the background goes by itself, and the photo is never written over.
+    @Test func aCutOutBecomesANewFile() async throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let file = try Converter.write(Sample.picture(), type: .png, to: dir.appending(path: "p.png")).standardizedFileURL, before = try Data(contentsOf: file), desk = FileDesk.shared
+        defer { empty(desk) }
+        desk.cut([])
+        #expect(desk.cutting && desk.items.isEmpty)
+        desk.cut([file])
+        try await wait("cut-out") { (desk.editor as? PhotoEditor)?.edit.background.on == true && !desk.busy }
+        let photo = try #require(desk.editor as? PhotoEditor)
+        #expect(!desk.cutting && desk.mode == .edit && desk.copies && desk.changed && !desk.unsaved, "nobody has done anything by hand yet")
+        photo.putBackgroundBack()
+        #expect(!desk.changed && photo.canUndo, "the photo as it came in is nothing to save")
+        photo.undo()
+        #expect(desk.changed)
+        photo.change { $0.turnRight() }
+        #expect(desk.unsaved && UpdateCheck.unfinished?.contains("editing") == true)
+        desk.mayLeave(photo, photo.version)
+        #expect(desk.changed && !desk.unsaved, "copied or dragged out")
+
+        var worked: Bool?
+        desk.save(copy: false) { worked = $0 }      // whatever asks for it
+        try await wait("saved") { worked != nil }
+        #expect(try worked == true && Data(contentsOf: file) == before && !desk.changed)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["p (no background).png", "p.png"])
+
+        photo.undo(); photo.undo()
+        #expect(!photo.edit.background.on && !desk.copies && !desk.changed, "a photo with its background is saved as before, and this one is as it came in")
+        desk.cut([])
+        try await wait("again") { photo.edit.background.on && !desk.busy }
+        #expect(desk.editor === photo && !desk.cutting, "the photo on show")
+    }
+
+    @Test func afterSavingOverThePhotoTheWayBackIsAChange() async throws {
+        let dir = try folder(), desk = FileDesk.shared, name = UUID().uuidString, kept = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".Trash/\(name) (before editing).png")
+        defer { empty(desk); try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: kept) }
+        let file = try Converter.write(Sample.picture(), type: .png, to: dir.appending(path: name + ".png")).standardizedFileURL
+        desk.open([file], as: .edit)
+        try await wait("open") { desk.editor != nil && !desk.busy }
+        let photo = try #require(desk.editor as? PhotoEditor)
+        photo.change { $0.turnRight() }
+        #expect(desk.changed && !desk.copies)
+        var worked: Bool?
+        desk.save(copy: false) { worked = $0 }
+        try await wait("saved") { worked != nil }
+        #expect(worked == true && !desk.changed && FileManager.default.fileExists(atPath: kept.path))
+        photo.undo()
+        #expect(desk.changed && desk.unsaved)
+    }
+
+    @Test func aPhotoTakenOffTheListKeepsItsBackground() async throws {
+        let dir = try folder(), desk = FileDesk.shared; defer { empty(desk); try? FileManager.default.removeItem(at: dir) }
+        let files = try ["a.png", "b.png"].map { try Converter.write(Sample.picture(), type: .png, to: dir.appending(path: $0)).standardizedFileURL }
+        desk.cut(files)
+        try await wait("first") { (desk.editor as? PhotoEditor)?.edit.background.on == true && !desk.busy }
+        desk.close(try #require(desk.items.last))
+        desk.open([files[1]], as: .edit)
+        try await wait("second") { desk.current?.url == files[1] && desk.editor != nil && !desk.busy }
+        #expect((desk.editor as? PhotoEditor)?.edit == PhotoEdit(), "nobody asked for this one any more")
+    }
+
+    @Test func filesOpenAndSaveAsChosen() async throws {
+        let dir = try folder(), desk = FileDesk.shared, settings = FileSettings.shared, old = (settings.edits, settings.copies, settings.recents, settings.folder, settings.textSize)
+        defer { empty(desk); (settings.edits, settings.copies, settings.recents, settings.folder, settings.textSize) = old; try? FileManager.default.removeItem(at: dir) }
+        let text = dir.appending(path: "note.txt").standardizedFileURL, pack = dir.appending(path: "z.zip").standardizedFileURL, odd = dir.appending(path: "x.weird").standardizedFileURL, results = dir.appending(path: "results")
+        try FileManager.default.createDirectory(at: results, withIntermediateDirectories: true)
+        try "one".write(to: text, atomically: true, encoding: .utf8)
+        try Data([0, 1, 2, 255, 254, 65, 66]).write(to: odd)
+        var zip = ZipWriter()
+        zip.add("a.txt", "hi")
+        try zip.finish().write(to: pack)
+        (settings.edits, settings.copies, settings.recents, settings.folder, settings.textSize) = (true, true, false, results, 20)
+
+        // One that can't be edited by its kind, one by its content: both are shown, and the next file is in Edit again.
+        for file in [pack, odd] {
+            desk.open([file])
+            try await wait("shown") { desk.preview != nil || desk.problem != nil }
+            #expect(desk.mode == .view && desk.problem == nil, "\(file.lastPathComponent)")
+        }
+        desk.open([text])
+        try await wait("editor") { desk.editor != nil || desk.problem != nil }
+        let editor = try #require(desk.editor as? TextFileEditor)
+        #expect(desk.mode == .edit && desk.recents.isEmpty && desk.copies && editor.textView.font?.pointSize == 20)
+        settings.textSize = 11
+        #expect(editor.textView.font?.pointSize == 11 && !desk.changed)
+        editor.textView.insertText("two ", replacementRange: NSRange(location: 0, length: 0))
+        var worked: Bool?
+        desk.save(copy: false) { worked = $0 }
+        try await wait("saved") { worked != nil }
+        #expect(try String(contentsOf: text, encoding: .utf8) == "one" && String(contentsOf: dir.appending(path: "note (edited).txt"), encoding: .utf8) == "two one")
+
+        desk.choose(.convert)
+        desk.convert(to: "html")
+        try await wait("converted") { desk.converting == nil }
+        #expect(desk.results.first?.deletingLastPathComponent().lastPathComponent == "results")
+
+        // A click on Edit says why it can't be.
+        desk.select(.init(url: pack))
+        desk.choose(.edit)
+        #expect(desk.mode == .edit && desk.problem?.contains("can't edit") == true)
+    }
+
+    @Test func convertedFilesGoIntoTheChosenFolder() throws {
+        let dir = try folder(), into = dir.appending(path: "into"); defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+        let csv = dir.appending(path: "t.csv")
+        try "a,b\n1,2\n".write(to: csv, atomically: true, encoding: .utf8)
+        try "taken here, not there".write(to: dir.appending(path: "t (converted).tsv"), atomically: true, encoding: .utf8)
+        #expect(try Converter.convert(csv, to: "tsv", into: into).map(\.lastPathComponent) == ["t (converted).tsv"])
+        #expect(try Converter.convert(csv, to: "tsv", into: into).map(\.lastPathComponent) == ["t (converted) 2.tsv"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: into.path).sorted() == ["t (converted) 2.tsv", "t (converted).tsv"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["into", "t (converted).tsv", "t.csv"])
+        try FileManager.default.removeItem(at: into)
+        #expect(throws: Converter.Failure.self) { try Converter.convert(csv, to: "tsv", into: into) }
+    }
+
+    @Test func settingsAreRemembered() throws {
+        let name = "machub-test-\(UUID().uuidString)", store = try #require(UserDefaults(suiteName: name)); defer { store.removePersistentDomain(forName: name) }
+        let new = FileSettings(store)
+        #expect(!new.edits && new.recents && !new.copies && new.folder == nil && new.thickness == 3 && new.side == 100 && new.textSize == 14 && new.fill == .none && new.colour == [1, 1, 1])
+        (new.edits, new.recents, new.copies, new.folder, new.thickness, new.side) = (true, false, true, URL(fileURLWithPath: "/tmp"), 1.5, 40)
+        (new.textSize, new.fill, new.colour) = (18, .colour, [0.5, 0.25, 0])
+        let again = FileSettings(store)
+        #expect(again.edits && !again.recents && again.copies && again.folder?.path == "/tmp" && again.thickness == 1.5 && again.side == 40 && again.textSize == 18 && again.fill == .colour && again.colour == [0.5, 0.25, 0])
+        store.set(-4, forKey: Converter.SolidSize.thicknessKey)
+        #expect(Converter.SolidSize(store).thickness == 3 && Converter.SolidSize(store).side == 40)
     }
 }

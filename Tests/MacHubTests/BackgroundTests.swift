@@ -1,6 +1,5 @@
 import AppKit
 import ImageIO
-import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import MacHub
@@ -116,44 +115,87 @@ private func save(_ image: CGImage, to url: URL, _ type: UTType, orientation: In
     #expect(pixel(image, 100, 380)[0] > 200 && pixel(image, 100, 20)[2] > 200)
 }
 
-/// Opens a picture without a subject, brings a part of it back with the brush and saves it.
+/// Opens a photo and takes its background away. A plain one has no subject, so nothing is left until the brush brings it back.
+@MainActor private func cutOut(_ file: URL) async throws -> PhotoEditor {
+    let editor = PhotoEditor(try PhotoEditor.load(file), source: file)
+    editor.removeBackground()
+    #expect(editor.status != nil && !editor.edit.background.on, "nothing changes until the subject is found")
+    try await wait { editor.status == nil }
+    #expect(editor.edit.background.on && editor.subjects.isEmpty && editor.tool == .keep)
+    return editor
+}
+@MainActor private func wait(_ done: () -> Bool) async throws {
+    for _ in 0..<2400 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+    try #require(done())
+}
+
 @MainActor @Test func theEditorSavesWhatTheBrushKept() async throws {
     let dir = try makeFolder(); defer { try? FileManager.default.removeItem(at: dir) }
-    let input = dir.appending(path: "plain.png")
-    save(picture(200, 100, blue), to: input, .png)
-    let before = try Data(contentsOf: input), editor = BackgroundEditor()
-    func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<2400 where !done() { try await Task.sleep(for: .milliseconds(50)) }
-        try #require(done())
-    }
-    editor.open(input)
-    try await wait { editor.small != nil && editor.status == nil }
-    #expect(editor.subjects.isEmpty && editor.tool == .keep && !editor.touched)
+    let input = dir.appending(path: "plain.jpg")
+    save(picture(200, 100, blue), to: input, .jpeg)
+    let editor = try await cutOut(input)
 
+    let none = editor.version
     editor.beginStroke(at: CGPoint(x: 20, y: 80), width: 20)
     editor.continueStroke(to: CGPoint(x: 80, y: 80))
-    editor.endStroke()
-    #expect(editor.touched && editor.strokes.count == 1)
-    #expect(try pixel(#require(editor.shown), 50, 80)[0] > 250)
     editor.undo()
-    #expect(try !editor.touched && editor.strokes.isEmpty && pixel(#require(editor.shown), 50, 80)[0] < 5)
+    #expect(editor.edit.background.strokes.count == 1, "not while the brush is down")
+    editor.endStroke()
+    #expect(editor.version != none)
+    editor.undo()
+    #expect(editor.edit.background.strokes.isEmpty && editor.version == none)
     editor.redo()
+    editor.tool = .select      // Keep shows a little of the rest too
+    try await wait { editor.shown.map { pixel($0, 50, 80)[3] == 255 && pixel($0, 50, 20)[3] == 0 } ?? false }
 
-    let kept = try #require(editor.output).image()
-    #expect(pixel(kept, 50, 80) == [0, 0, 255, 255] && pixel(kept, 50, 20) == [0, 0, 0, 0])
-    editor.save()
-    try await wait { !editor.touched }
-    editor.colour = Color(red: 1, green: 0, blue: 0)
+    func made() throws -> CGImage {
+        let out = dir.appending(path: "out" + editor.added + "." + editor.ext)
+        #expect(editor.copyOnly != nil)
+        try editor.output()(out)
+        return try ImageTools.picture(out)
+    }
+    let clear = try made()      // from a JPEG, which has no see-through parts itself
+    #expect(pixel(clear, 50, 80)[2] > 240 && pixel(clear, 50, 80)[3] == 255 && pixel(clear, 50, 20)[3] == 0)
+
+    let steps = editor.version
     editor.use(.colour)
-    editor.save()
-    let names = { try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() }
-    try await wait { editor.status == nil }
-    #expect(try names() == ["plain (new background).jpg", "plain (no background).png", "plain.png"])
-    #expect(try Data(contentsOf: input) == before)
-    let clear = try ImageTools.picture(dir.appending(path: "plain (no background).png"))
-    #expect(pixel(clear, 50, 80) == [0, 0, 255, 255] && pixel(clear, 50, 20)[3] == 0)
-    let full = pixel(try ImageTools.picture(dir.appending(path: "plain (new background).jpg")), 150, 20)
-    #expect(full[0] > 240 && full[2] < 15 && full[3] == 255)
+    let before = editor.version
+    for red in [0.2, 0.6, 1] as [CGFloat] { editor.recolour([red, 0, 0]) }
+    editor.change { $0.light = -0.5 }      // not on the new background
+    let full = pixel(try made(), 150, 20)
+    #expect(full[0] > 240 && full[2] < 15 && full[3] == 255, "\(full)")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["out (new background).jpg", "out (no background).png", "plain.jpg"])
+    editor.undo(); editor.undo()
+    #expect(editor.version == before && editor.edit.background.colour == [1, 1, 1], "all the colours are one step")
+    editor.undo()
+    #expect(editor.version == steps)
+
+    editor.putBackgroundBack()
+    #expect(editor.copyOnly == nil && editor.ext == "jpg" && editor.tool == .none)
+    editor.removeBackground()
+    #expect(editor.edit.background.on && editor.edit.background.strokes.count == 1, "as it was")
+    for _ in 0..<4 { editor.undo() }
+    #expect(!editor.edit.background.on && !editor.canUndo && editor.copyOnly == nil && editor.tool == .none)
+}
+
+/// The brush paints on what is seen, and the photo under it can be turned, mirrored, straightened and cropped.
+@MainActor @Test func theBrushPaintsWhereThePointerIs() async throws {
+    let dir = try makeFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let input = dir.appending(path: "plain.jpg"), out = dir.appending(path: "out.png")
+    save(picture(400, 200, blue), to: input, .jpeg)
+    let editor = try await cutOut(input)
+    editor.change { $0.turnRight(); $0.mirror(); $0.angle = 12; $0.crop = CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.5) }
+    let view = editor.edit.geometry(editor.size).size, corner = CGPoint(x: view.width * 0.25, y: view.height * 0.5), p = CGPoint(x: corner.x + 40, y: corner.y + 70)
+    #expect(view == CGSize(width: 200, height: 400))
+    editor.beginStroke(at: p, width: 30)
+    editor.endStroke()
+    editor.add(PhotoMark(kind: .cover, points: [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1)]))      // marks have a drawing area of their own
+    try editor.output()(out)
+    let image = try ImageTools.picture(out)
+    #expect(image.width == 100 && image.height == 200)
+    for (x, y, there) in [(40, 70, true), (52, 70, true), (28, 70, true), (40, 82, true), (40, 58, true), (59, 70, false), (21, 70, false), (40, 89, false), (40, 51, false), (90, 190, false)] {
+        #expect(pixel(image, x, y)[3] == (there ? 255 : 0), "\(x),\(y)")
+    }
 }
 
 /// A version 7 file, as 2.0 and 2.1 wrote it: only the editors are new, and tools the user removed stay away.

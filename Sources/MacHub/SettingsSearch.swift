@@ -48,6 +48,15 @@ extension Setting {
     static let minimize = Setting(.shelf, "Minimize inactive shelf", "The shelf shrinks to its header while the pointer is away and opens again when it returns. The shelf closes by itself when it is empty.", words: "collapse smaller hide")
     static let showShelf = Setting(.shelf, "Show Shelf", words: "open reopen last")
 
+    static let openIn = Setting(.fileDesk, "Files open in", "In Edit you can change them at once. A file that can't be edited opens in View.", words: "start default view edit mode open with finder")
+    static let recentFiles = Setting(.fileDesk, "Show recent files", "The last 8 files, on the first page of the window. While this is off, new ones aren't remembered.", words: "history clear hide privacy last")
+    static let saveCopies = Setting(.fileDesk, "Save puts your changes", "In the file itself, the version from before goes to the Trash. A photo without its background always becomes a new file.", words: "saving overwrite over original copy copies trash backup")
+    static let convertTo = Setting(.fileDesk, "Converted files go", "For files that you convert in this window. The wheels always put them beside the original.", words: "convert folder output destination save location")
+    static let stlThickness = Setting(.fileDesk, "Thickness of STL models", words: "3d print printing svg drawing plate height mm millimetres millimeters")
+    static let stlSide = Setting(.fileDesk, "Longer side of STL models", "For drawings (SVG) that become models for 3D printing, also from the wheels. The longer side only counts for a drawing without a size of its own.", words: "3d print printing size width length mm millimetres millimeters")
+    static let textSize = Setting(.fileDesk, "Text size", "For plain text, Markdown and code in Edit. Documents with styles keep their own sizes.", words: "font bigger smaller editor")
+    static let cutOut = Setting(.fileDesk, "A cut-out starts with", "What is behind a photo when you remove its background in the editor. Remove Background on the wheels always leaves it see-through.", words: "background remove remover transparent colour color blur white picture photo")
+
     static let autoLinks = Setting(.clipboard, "Clean links as you copy them", "Tracking parameters are removed with the ClearURLs rules; affiliate tags are kept. Passwords, files, pictures and styled text are left alone.", words: "automatic urls privacy")
     static let autoTidy = Setting(.clipboard, "Tidy copied text (colour codes, borders, prompts)", "Line breaks are kept. To join wrapped lines, use Paste cleaned.", words: "automatic color terminal")
 
@@ -75,7 +84,7 @@ extension Setting {
 
     static let fixed = [
         login, welcome, updates, autoUpdates, resetMenu, wheelsOn, tapKeys, yourWheels, wheelSize, dropArc, haptics, configuration,
-        edgeOpens, edge, dragOut, retain, closeShelf, minimize, showShelf, mode, microphone, speechModel, cleanupModel, language,
+        edgeOpens, edge, dragOut, retain, closeShelf, minimize, showShelf, openIn, recentFiles, saveCopies, convertTo, stlThickness, stlSide, textSize, cutOut, mode, microphone, speechModel, cleanupModel, language,
         apiKey, onlineSpeech, onlineTidy, floatingBar, barPosition, bubble, barButtons, output, notes, cleanupLevel, tone, vocabulary,
         history, insights, autoLinks, autoTidy, saveTo,
     ]
@@ -124,7 +133,7 @@ extension Setting {
 }
 
 extension SettingsPane {
-    static let app: [SettingsPane] = [.general, .menu, .permissions], files: [SettingsPane] = [.wheels, .shelf]
+    static let app: [SettingsPane] = [.general, .menu, .permissions], files: [SettingsPane] = [.wheels, .shelf, .fileDesk]
     static let text: [SettingsPane] = [.dictation, .clipboard, .capture], about: [SettingsPane] = [.whatsNew]
     static let pages = app + files + text + about
 
@@ -132,6 +141,7 @@ extension SettingsPane {
         switch self {
         case .wheels, .wheel: "Wheels"
         case .shelf: "Shelf"
+        case .fileDesk: "File Editor & Viewer"
         case .general: "General"
         case .menu: "Menu Bar"
         case .dictation: "Dictation"
@@ -145,6 +155,7 @@ extension SettingsPane {
         switch self {
         case .wheels, .wheel: "circle.hexagongrid"
         case .shelf: "tray.full"
+        case .fileDesk: "doc.text.magnifyingglass"
         case .general: "gearshape"
         case .menu: "menubar.rectangle"
         case .dictation: "mic"
@@ -157,6 +168,7 @@ extension SettingsPane {
     fileprivate var words: String {
         switch self {
         case .dictation: "speech voice"
+        case .fileDesk: "background editor remover convert converter photos"
         case .capture: "screenshots"
         case .permissions: "privacy security allow access"
         case .whatsNew: "whats versions changes roadmap planned releases about"

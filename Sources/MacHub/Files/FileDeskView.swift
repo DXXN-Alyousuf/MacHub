@@ -18,7 +18,7 @@ struct FileDeskView: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard urls.contains(where: \.isFileURL) else { return false }
-            desk.open(urls)
+            if desk.cutting { desk.cutOut(urls) } else { desk.open(urls) }
             return true
         }
     }
@@ -37,7 +37,7 @@ struct FileDeskView: View {
                     Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo || desk.busy)
                         .help("Redo").accessibilityLabel("Redo")
                 }
-                if editor.copyOnly == nil {
+                if !desk.copies {
                     Button("Save a Copy") { desk.save(copy: true) }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(desk.busy)
                     Button("Save") { desk.save(copy: false) }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(!desk.changed || desk.busy)
                 } else {
@@ -61,7 +61,7 @@ struct FileDeskView: View {
                 case .edit: if let editor = desk.editor { EditorView(desk: desk, editor: editor) }
                 case .convert: ConvertView(desk: desk)
                 }
-                if let status = desk.status ?? (desk.saving ? "Saving…" : nil) { Working(text: status, part: desk.part) }
+                if let status = desk.status ?? (desk.saving ? "Saving…" : desk.mode == .edit ? desk.editor?.status : nil) { Working(text: status, part: desk.part) }
             }
         }
     }
@@ -94,35 +94,44 @@ private struct Dashboard: View {
                     Text("File Editor & Viewer").font(.title.bold()).accessibilityAddTraits(.isHeader)
                     Text("Beta").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color.accentColor.opacity(0.2)))
                 }
-                Text("Drop files on what you want to do with them, or click to choose some.").foregroundStyle(.secondary)
+                Text(desk.cutting ? "Drop photos here, or click to choose some." : "Drop files on what you want to do with them, or click to choose some.").foregroundStyle(.secondary)
             }
             HStack(spacing: 16) {
-                tile(.view, "Nearly any file: pictures, documents, sound, video, archives, 3D models")
-                tile(.edit, "Text, tables, photos, PDFs, sound and video")
-                tile(.convert, "Into \(Converter.fileKinds) kinds of files, from many more")
+                if desk.cutting {
+                    Button { desk.choosePhotos() } label: {
+                        label("person.and.background.dotted", "Remove Background", "Choose who stays, correct the edge with a brush, and put something else behind", over: false)
+                    }
+                    .buttonStyle(.plain).frame(maxWidth: 420)
+                } else {
+                    tile(.view, "Nearly any file: pictures, documents, sound, video, archives, 3D models")
+                    tile(.edit, "Text, tables, photos, PDFs, sound and video")
+                    tile(.convert, "Into \(Converter.fileKinds) kinds of files, from many more")
+                }
             }
             .frame(maxHeight: 240)
-            if !desk.recents.isEmpty { recents }
+            if FileSettings.shared.recents, !shown.isEmpty { recents }
         }
         .padding(28)
         .frame(maxWidth: 940, maxHeight: .infinity)
         .frame(maxWidth: .infinity)
     }
 
-    private func tile(_ mode: FileDesk.Mode, _ text: String) -> some View {
-        Button { desk.choose(as: mode) } label: {
-            VStack(spacing: 12) {
-                Image(systemName: mode.symbol).font(.system(size: 34)).foregroundStyle(Color.accentColor)
-                Text(mode.rawValue).font(.title3.bold())
-                Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: Look.corner, style: .continuous)
-                .fill(desk.over == mode ? Color.accentColor.opacity(0.25) : Color(nsColor: Look.card))
-                .stroke(desk.over == mode ? Color.accentColor : Color(nsColor: Look.edge), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
-            .contentShape(Rectangle())
+    private func label(_ symbol: String, _ title: String, _ text: String, over: Bool) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(Color.accentColor)
+            Text(title).font(.title3.bold())
+            Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: Look.corner, style: .continuous)
+            .fill(over ? Color.accentColor.opacity(0.25) : Color(nsColor: Look.card))
+            .stroke(over ? Color.accentColor : Color(nsColor: Look.edge), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+        .contentShape(Rectangle())
+    }
+
+    private func tile(_ mode: FileDesk.Mode, _ text: String) -> some View {
+        Button { desk.choose(as: mode) } label: { label(mode.symbol, mode.rawValue, text, over: desk.over == mode) }
         .buttonStyle(.plain)
         .dropDestination(for: URL.self) { urls, _ in
             guard urls.contains(where: \.isFileURL) else { return false }
@@ -131,11 +140,13 @@ private struct Dashboard: View {
         } isTargeted: { desk.over = $0 ? mode : desk.over == mode ? nil : desk.over }
     }
 
+    private var shown: [URL] { desk.cutting ? desk.recents.filter { Converter.kind(of: $0) == .image } : desk.recents }
+
     private var recents: some View {
         Card(title: "Recent", symbol: "clock") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .leading)], alignment: .leading, spacing: 8) {
-                ForEach(desk.recents, id: \.self) { url in
-                    Button { desk.open([url]) } label: { FileLabel(url: url) }.buttonStyle(.plain)
+                ForEach(shown, id: \.self) { url in
+                    Button { if desk.cutting { desk.cutOut([url]) } else { desk.open([url]) } } label: { FileLabel(url: url) }.buttonStyle(.plain)
                 }
             }
             Button("Clear") { desk.forgetRecents() }.controlSize(.small)
@@ -213,7 +224,7 @@ private struct Unsaved: View {
         HStack {
             Label("Your changes aren't saved yet. This is the file without them.", systemImage: "pencil.circle").font(.callout)
             Spacer()
-            Button("Save") { desk.save(copy: desk.editor?.copyOnly != nil) }.keyboardShortcut("s").disabled(desk.busy)
+            Button("Save") { desk.save(copy: desk.copies) }.keyboardShortcut("s").disabled(desk.busy)
         }
     }
 }
@@ -273,7 +284,9 @@ private struct EditorView: View {
                 VStack(spacing: 12) {
                     if let why = editor.copyOnly { Card { Label(why, systemImage: "doc.on.doc").font(.caption) } }
                     editor.panel
-                    if editor.copyOnly == nil { Hint("Save writes over the file. The version from before your first change goes to the Trash.") }
+                    if editor.copyOnly == nil {
+                        Hint(desk.copies ? "Your changes go into a copy beside the file, as you chose in Settings." : "Save writes over the file. The version from before your first change goes to the Trash.")
+                    }
                 }
             }
             .scrollIndicators(.never)
@@ -288,6 +301,7 @@ private struct EditorView: View {
 
 private struct ConvertView: View {
     @Bindable var desk: FileDesk
+    private var solid: Converter.SolidSize { .init(thickness: FileSettings.shared.thickness, side: FileSettings.shared.side) }
 
     var body: some View {
         ScrollView {
@@ -304,8 +318,8 @@ private struct ConvertView: View {
                         }
                     }
                     .disabled(desk.converting != nil)
-                    if desk.makesSolids { Hint("STL turns the drawing into a plate \(Int(Converter.solidThickness)) mm thick, for 3D printing. It keeps the size in the file; without one, its longer side is \(Int(Converter.solidSide)) mm.") }
-                    Hint("The new file goes beside the original, which stays as it is.")
+                    if desk.makesSolids { Hint("STL turns the drawing into a plate \(solid.thickness.formatted()) mm thick, for 3D printing. It keeps the size in the file; without one, its longer side is \(solid.side.formatted()) mm.") }
+                    Hint(FileSettings.shared.folder.map { "The new file goes into the folder “\($0.lastPathComponent)”. The original stays as it is." } ?? "The new file goes beside the original, which stays as it is.")
                 }
                 if let label = desk.converting {
                     Card {
