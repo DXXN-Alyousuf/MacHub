@@ -44,6 +44,7 @@ struct HotKeySpec: Codable, Equatable {
 
     var keyCode: UInt32? { KeyCodes.map[key.lowercased()] }
     var label: String { modifiers.symbols + key.capitalized }
+    var combo: Combo? { keyCode.map { Combo(code: $0, mods: modifiers.carbonMask, label: label) } }
 }
 
 enum KeyCodes {
@@ -295,6 +296,8 @@ struct Config: Codable, Equatable {
     var wheels: [Wheel]
 
     static let currentSchema = 8
+    /// Opened the wheel before 2.2.0-beta.3.
+    static let oldHotkey = HotKeySpec(modifiers: [.control, .option], key: "space")
 
     static var sample: Config {
         func fmt(_ to: String) -> Wedge { Wedge(type: "format", params: ["to": to]) }
@@ -303,7 +306,7 @@ struct Config: Codable, Equatable {
         }
         return Config(
             schema: currentSchema,
-            finderHotkey: HotKeySpec(modifiers: [.control, .option], key: "space"),
+            finderHotkey: HotKeySpec(modifiers: [.control, .option], key: "w"),
             keysAlone: [[.shift, .command]],
             wheelScale: 1, shelfEnabled: true, haptics: true,
             wheels: [

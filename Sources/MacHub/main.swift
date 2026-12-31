@@ -153,7 +153,7 @@ if args.count == 3, args[1] == "--speech-helper" {
     }
     NSApp.run()
 } else if let i = args.firstIndex(of: "--render-settings"), args.count > i + 1 {
-    // Debug: draw the Settings window to a PNG. Optional: --pane shelf|general|<wheel number>, or --welcome <page> for the guide; --height n for long pages
+    // Debug: draw the Settings window to a PNG. Optional: --pane wheels|shelf|general|<wheel number>, or --welcome <page> for the guide; --height n for long pages
     _ = NSApplication.shared
     DispatchQueue.main.async {
         let store = ConfigStore.shared
@@ -161,6 +161,7 @@ if args.count == 3, args[1] == "--speech-helper" {
         let ui = SettingsModel.shared
         if let j = args.firstIndex(of: "--pane"), args.count > j + 1 {
             switch args[j + 1] {
+            case "wheels": ui.pane = .wheels
             case "shelf": ui.pane = .shelf
             case "general": ui.pane = .general
             case "menu": ui.pane = .menu
@@ -177,7 +178,7 @@ if args.count == 3, args[1] == "--speech-helper" {
         if let j = args.firstIndex(of: "--welcome"), args.count > j + 1 { Welcome.shared.page = Int(args[j + 1]) ?? 0 }
         let win = args.contains("--welcome") ? Welcome.shared.makeWindow() : StatusMenu.settingsWindow()
         let host = win.contentView!
-        if case .wheel(let id)? = ui.pane { ui.selectedWedge = store.config.wheels.first { $0.id == id }?.wedges.first?.id }
+        if case .wheel(let id) = ui.pane { ui.selectedWedge = store.config.wheels.first { $0.id == id }?.wedges.first?.id }
         win.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
         win.orderBack(nil)
         if let j = args.firstIndex(of: "--height"), args.count > j + 1 { host.setFrameSize(NSSize(width: 940, height: Int(args[j + 1]) ?? 680)) }

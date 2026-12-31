@@ -134,7 +134,7 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             heading("Welcome to Mac Hub", "Small tools for your files, your voice, your screen and your clipboard. They all live in the menu bar.")
             Card {
-                row("circle.hexagongrid.fill", "Wheels", "Drag files and hold ⌘ to convert, shrink, share or move them. \(press(.finder)) for a timer, colour picker, auto clicker, your apps and more.")
+                row("circle.hexagongrid.fill", "Wheels", "Drag files and hold ⌘ to convert, shrink, share or move them. \(press(.tools)) for a timer, colour picker, auto clicker, your apps and more.")
                 row("doc.text.magnifyingglass", "File Editor & Viewer", "One window to view, edit and convert files. Choose it in the menu bar, then drop files on it.")
                 row("mic.fill", "Dictation", "\(QuillController.hint()). Your words appear in the app you are using.")
                 row("text.viewfinder", "Screen", "\(press(.screenText)) to copy text from the screen, \(press(.scroll).lowercasedFirst) to capture a long page, \(press(.qr).lowercasedFirst) to read a QR code.")
@@ -183,7 +183,7 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             heading("You’re ready", "Mac Hub has no Dock icon. Look for it at the top right, in the menu bar.")
             Card {
-                row("circle.hexagongrid.fill", "Try the wheel", "\(press(.finder)). Point at a slice to see its name, then click it. Click the middle for the next wheel, or press Esc to close.")
+                row("circle.hexagongrid.fill", "Try the wheel", "\(press(.tools)). Point at a slice to see its name, then click it. Click the middle for the next wheel, or press Esc to close.")
                 row("mic.fill", "Try dictation", "Click in any text field. \(QuillController.hint()).")
                 row("gearshape.fill", "Make it yours", "Settings changes every wheel, shortcut and menu line.")
                 if guide.progress != nil { row("arrow.down.circle", "Still downloading", "The speech model keeps downloading after you close this window.") }

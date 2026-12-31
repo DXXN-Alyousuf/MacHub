@@ -36,6 +36,9 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
   - save, copy or drag the result out; the original stays as it is
 - [x] "Remove Background" keeps photos from a phone the right way up
 - [x] The shortcut that opens a wheel closes it too, and so does the menu for the Tools wheels
+- [x] **A shortcut for the Tools wheels.** ⌃⌥E opens them, also when files are selected in Finder
+- [x] ⌃⌥W opens the wheel. The old ⌃⌥Space never arrived on Macs with two keyboard languages, because macOS switches the language with it. Keys that you chose yourself stay
+- [x] **Wheels have their own page in Settings**, with their keys, size and wheels.json. Settings warns about a shortcut that macOS uses itself
 
 ## 2.1.3
 

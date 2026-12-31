@@ -58,3 +58,35 @@ private func play(_ steps: [(NSEvent.ModifierFlags, Double, Double)]) -> [NSEven
     again.load()
     #expect(again.config.keysAlone == [])
 }
+
+/// ⌃⌥Space switches the keyboard language on Macs that have two, and then Mac Hub never hears of it.
+@Test func aHotkeyThatMacOSTakesIsReplacedOnce() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "machub-hotkey-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "wheels.json"), new = Config.sample.finderHotkey
+    func hotkey(_ saved: HotKeySpec?, taken: Bool, inUse: Bool = false, schema: Int = Config.currentSchema) throws -> HotKeySpec? {
+        var config = Config.sample
+        config.finderHotkey = saved
+        config.schema = schema
+        try JSONEncoder().encode(config).write(to: file)
+        let store = ConfigStore(folder: folder, usedByMacOS: { _ in taken }, usedByShortcut: { _ in inUse })
+        store.load()
+        #expect(try JSONDecoder().decode(Config.self, from: Data(contentsOf: file)).finderHotkey == store.config.finderHotkey, "the file says the same")
+        return store.config.finderHotkey
+    }
+    #expect(new != Config.oldHotkey)
+    #expect(try hotkey(Config.oldHotkey, taken: true) == new)
+    #expect(try hotkey(Config.oldHotkey, taken: true, schema: 7) == new, "from 2.1")
+    #expect(try hotkey(Config.oldHotkey, taken: true, inUse: true) == Config.oldHotkey, "the new keys already do something else")
+    #expect(try hotkey(Config.oldHotkey, taken: false) == Config.oldHotkey, "it works there, so it stays")
+    #expect(try hotkey(HotKeySpec(modifiers: [.command], key: "k"), taken: true)?.key == "k", "the user's own choice stays")
+    #expect(try hotkey(nil, taken: true) == nil, "removed stays removed")
+}
+
+@MainActor @Test func noTwoShortcutsStartWithTheSameKeys() {
+    let all = Shortcut.allCases.map { "\($0.standard.code) \($0.standard.mods)" }
+    #expect(Set(all).count == all.count)
+    #expect(Shortcut.finder.standard.code == Config.sample.finderHotkey?.keyCode && Shortcut.finder.standard.mods == Config.sample.finderHotkey?.modifiers.carbonMask)
+    #expect(MenuEntries.all.contains { $0.id == Shortcut.tools.rawValue }, "the menu shows the shortcut next to the line with its name")
+}

@@ -19,9 +19,14 @@ final class ConfigStore {
     @ObservationIgnored private var includedAs: [UUID: String] = [:]
 
     let url: URL
+    @ObservationIgnored private let usedByMacOS: (Combo) -> Bool
+    @ObservationIgnored private let usedByShortcut: (Combo) -> Bool
 
     init(folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Spoke", isDirectory: true)) {
+            .appendingPathComponent("Spoke", isDirectory: true), usedByMacOS: @escaping (Combo) -> Bool = \.usedByMacOS,
+         usedByShortcut: @escaping (Combo) -> Bool = { keys in MainActor.assumeIsolated { Shortcut.holder(of: keys, besides: .finder) != nil } }) {
+        self.usedByMacOS = usedByMacOS
+        self.usedByShortcut = usedByShortcut
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         url = folder.appendingPathComponent("wheels.json")
         enabled = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
@@ -52,6 +57,11 @@ final class ConfigStore {
             let data = try Data(contentsOf: url)
             var cfg = try JSONDecoder().decode(Config.self, from: data)
             let old = cfg.schema ?? 1
+            // The old default never arrives when macOS switches the keyboard language with it. Keys that the user gave to something else stay there;
+            // then Settings says what is wrong with the old ones.
+            let new = Config.sample.finderHotkey
+            let deaf = cfg.finderHotkey == Config.oldHotkey && Config.oldHotkey.combo.map(usedByMacOS) == true && new?.combo.map(usedByShortcut) == false
+            if deaf { cfg.finderHotkey = new }
             if old >= 3, old < Config.currentSchema {
                 // Same layout, newer defaults: keep the user's wheels and add the tool wheels.
                 try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("schema\(old).bak"))
@@ -85,6 +95,7 @@ final class ConfigStore {
             }
             config = cfg
             lastError = nil
+            if deaf { return save() }
         } catch {
             unreadable = true
             lastError = "wheels.json wasn't loaded: \(error.localizedDescription)"

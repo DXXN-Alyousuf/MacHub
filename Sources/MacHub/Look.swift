@@ -79,11 +79,16 @@ private struct GlassSheet: NSViewRepresentable {
 /// A settings page. macOS's own grouped Form draws its boxes itself and can't take the pie's look.
 struct Page<Content: View>: View {
     let title: String
+    /// The page that this one belongs to.
+    var back: SettingsPane?
     @ViewBuilder var content: Content
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if let back {
+                    Button { SettingsModel.shared.pane = back } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.borderless)
+                }
                 Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 content
             }

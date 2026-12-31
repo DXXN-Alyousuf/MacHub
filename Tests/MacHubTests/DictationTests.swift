@@ -82,6 +82,10 @@ import Testing
     let t = Shortcut.screenText.standard
     UserDefaults.standard.set(["cleanLinks": ["code": Int(t.code), "mods": Int(t.mods), "label": t.label]], forKey: "shortcuts")
     #expect(Shortcut.cleanLinks.combo == t && Shortcut.screenText.combo == nil)
+    #expect(Shortcut.tools.combo == Shortcut.tools.standard)
+    let e = Shortcut.tools.standard
+    UserDefaults.standard.set(["screenText": ["code": Int(e.code), "mods": Int(e.mods), "label": e.label]], forKey: "shortcuts")
+    #expect(Shortcut.screenText.combo == e && Shortcut.tools.combo == nil)
 }
 
 @Test func theKeyGoesInAndOutOfTheKeychain() {

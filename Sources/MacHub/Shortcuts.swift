@@ -24,17 +24,27 @@ struct Combo: Equatable {
         let name = label.drop { "⌃⌥⇧⌘ ".contains($0) }
         return name.count == 1 ? name.lowercased() : nil
     }
+    /// macOS keeps some keys for itself, such as ⌃⌥Space with two keyboard languages. An app may still register them, but never hears of them.
+    var usedByMacOS: Bool {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr, let all = list?.takeRetainedValue() as? [[String: Any]] else { return false }
+        return all.contains {
+            $0[kHISymbolicHotKeyEnabled as String] as? Bool == true && $0[kHISymbolicHotKeyCode as String] as? Int == Int(code)
+                && $0[kHISymbolicHotKeyModifiers as String] as? Int == Int(mods)
+        }
+    }
 }
 
 /// Every keyboard shortcut the settings can record or remove. Removing one keeps its action.
 @MainActor
 enum Shortcut: String, CaseIterable {
-    case dictate, finder, scroll, qr, screenText, stop, cleanLinks, pasteClean, pasteOneLine
+    case dictate, finder, tools, scroll, qr, screenText, stop, cleanLinks, pasteClean, pasteOneLine
 
     var title: String {
         switch self {
         case .dictate: return "Dictate"
         case .finder: return "Open wheel"
+        case .tools: return "Open tools wheel"
         case .scroll: return "Scrolling capture"
         case .qr: return "Read QR code"
         case .screenText: return "Copy text from the screen"
@@ -48,7 +58,8 @@ enum Shortcut: String, CaseIterable {
     var standard: Combo {
         switch self {
         case .dictate: return Combo(kVK_Space, optionKey, "⌥ Space")
-        case .finder: return Combo(kVK_Space, controlKey | optionKey, "⌃⌥Space")
+        case .finder: return Combo(kVK_ANSI_W, controlKey | optionKey, "⌃⌥W")
+        case .tools: return Combo(kVK_ANSI_E, controlKey | optionKey, "⌃⌥E")
         case .scroll: return Combo(kVK_ANSI_S, controlKey | optionKey, "⌃⌥S")
         case .qr: return Combo(kVK_ANSI_Q, controlKey | optionKey, "⌃⌥Q")
         case .screenText: return Combo(kVK_ANSI_T, controlKey | optionKey, "⌃⌥T")
@@ -72,13 +83,14 @@ enum Shortcut: String, CaseIterable {
                 let p = Prefs.shared
                 return p.shortcutLabel.isEmpty ? nil : Combo(code: p.keyCode, mods: p.modifiers, label: p.shortcutLabel)
             case .finder:
-                guard let spec = ConfigStore.shared.config.finderHotkey, let code = spec.keyCode else { return nil }
-                return Combo(code: code, mods: spec.modifiers.carbonMask, label: spec.label)
+                return ConfigStore.shared.config.finderHotkey?.combo
             default:
                 guard let v = Self.saved[rawValue] else {
-                    // New in 2.0, so it gives way to a shortcut that already uses these keys.
-                    let taken = self == .screenText && Self.allCases.contains {
-                        guard $0 != self, let other = $0.combo else { return false }
+                    // Newer than the others, so they give way to a shortcut that already uses these keys.
+                    // They don't ask each other about their standard keys, or the asking would never end.
+                    let newer = [Shortcut.tools, .screenText]
+                    let taken = newer.contains(self) && Self.allCases.contains {
+                        guard $0 != self, !newer.contains($0) || Self.saved[$0.rawValue] != nil, let other = $0.combo else { return false }
                         return other.code == standard.code && other.mods == standard.mods
                     }
                     return taken ? nil : standard
@@ -106,6 +118,11 @@ enum Shortcut: String, CaseIterable {
         }
     }
 
+    /// The other shortcut that already has these keys.
+    static func holder(of keys: Combo, besides one: Shortcut) -> Shortcut? {
+        allCases.first { $0 != one && $0.combo?.code == keys.code && $0.combo?.mods == keys.mods }
+    }
+
     private static var registered: [UInt32] = []
 
     /// The always-on shortcuts. Dictation, the wheel and Stop register themselves where they are used.
@@ -113,6 +130,7 @@ enum Shortcut: String, CaseIterable {
         registered.forEach { HotKeyCenter.shared.unregister($0) }
         registered = []
         let actions: [(Shortcut, () -> Void)] = [
+            (.tools, { AppDelegate.shared?.showTools() }),
             (.scroll, { ScrollShot.shared.begin() }),
             (.qr, { ScrollShot.shared.begin(.qr) }),
             (.screenText, { ScrollShot.shared.begin(.text) }),
@@ -190,7 +208,7 @@ final class ShortcutRecorder {
             mods |= carbon; symbols += symbol
         }
         let combo = Combo(code: UInt32(event.keyCode), mods: UInt32(mods), label: symbols + (symbols.isEmpty ? "" : " ") + Self.name(for: event))
-        if let other = Shortcut.allCases.first(where: { $0 != shortcut && $0.combo?.code == combo.code && $0.combo?.mods == combo.mods }) {
+        if let other = Shortcut.holder(of: combo, besides: shortcut) {
             problem = "\(combo.label) is already used by \(other.title)"
             return NSSound.beep()
         }
@@ -208,9 +226,9 @@ final class ShortcutRecorder {
         switch shortcut {
         case .dictate: SettingsWindow.shared.onShortcut?()
         case .finder: ConfigStore.shared.save()   // writes wheels.json and re-registers the hotkey
-        case .stop: break
-        default: Shortcut.registerGlobal()
+        default: break
         }
+        Shortcut.registerGlobal()      // always: keys that became free may belong to a newer shortcut
         changes += 1
     }
 
@@ -256,11 +274,14 @@ struct ShortcutRow: View {
     let shortcut: Shortcut
 
     var body: some View {
+        let _ = ShortcutRecorder.shared.changes
         LabeledContent(shortcut.title) {
             VStack(alignment: .trailing) {
                 ShortcutField(shortcut: shortcut)
                 if ShortcutRecorder.shared.recording == shortcut, !ShortcutRecorder.shared.problem.isEmpty {
                     Text(ShortcutRecorder.shared.problem).font(.caption).foregroundStyle(.red)
+                } else if shortcut.combo?.usedByMacOS == true {
+                    Text("macOS uses these keys itself. Choose others.").font(.caption).foregroundStyle(.orange)
                 }
             }
         }

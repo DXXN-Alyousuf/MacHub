@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 /// What the settings sidebar can show.
 enum SettingsPane: Hashable {
-    case wheel(UUID)
+    /// All wheels, or the page of one.
+    case wheels, wheel(UUID)
     case shelf
     case general
     case menu, dictation, capture, clipboard, permissions, whatsNew
@@ -14,7 +15,8 @@ enum SettingsPane: Hashable {
 @Observable
 final class SettingsModel {
     static let shared = SettingsModel()
-    var pane: SettingsPane?
+    var pane = SettingsPane.wheels
+    var selectedWheel: UUID?
     var selectedWedge: UUID?
     var dictationTab = 0
     /// Goes up when a permission may have changed, which redraws the Permissions page.
@@ -32,62 +34,59 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsSidebar(store: store, ui: ui).frame(width: 236)
+            SettingsSidebar(ui: ui).frame(width: 236)
             Group {
             switch ui.pane {
-            case .wheel(let id)?:
+            case .wheels:
+                WheelsPane(store: store, ui: ui)
+            case .wheel(let id):
                 if let i = store.config.wheels.firstIndex(where: { $0.id == id }) {
                     WheelEditor(store: store, ui: ui, index: i)
                 } else {
-                    Text("Select a wheel").foregroundStyle(.secondary)
+                    WheelsPane(store: store, ui: ui)
                 }
-            case .shelf?:
+            case .shelf:
                 ShelfPane()
-            case .general?:
-                GeneralPane(store: store)
-            case .menu?:
+            case .general:
+                GeneralPane()
+            case .menu:
                 MenuPane(ui: ui)
-            case .dictation?:
+            case .dictation:
                 DictationPane(ui: ui)
-            case .capture?:
+            case .capture:
                 CapturePane(ui: ui)
-            case .clipboard?:
+            case .clipboard:
                 ClipboardPane(ui: ui)
-            case .permissions?:
+            case .permissions:
                 PermissionsPane(ui: ui)
-            case .whatsNew?:
+            case .whatsNew:
                 WhatsNewPane()
-            case nil:
-                Text("Select a wheel").foregroundStyle(.secondary)
             }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 900, minHeight: 620)
         .onChange(of: store.config) { _, _ in store.save() }
-        .onAppear {
-            NSApp.activate(ignoringOtherApps: true)
-            if ui.pane == nil { ui.pane = store.config.wheels.first.map { .wheel($0.id) } ?? .general }
-        }
+        .onAppear { NSApp.activate(ignoringOtherApps: true) }
     }
 }
 
 // MARK: - Sidebar
 
 struct SettingsSidebar: View {
-    @Bindable var store: ConfigStore
     @Bindable var ui: SettingsModel
 
     private static let pages: [(SettingsPane, String, String)] = [
-        (.menu, "Menu Bar", "menubar.rectangle"), (.general, "General", "gearshape"), (.dictation, "Dictation", "mic"),
+        (.wheels, "Wheels", "circle.hexagongrid"), (.menu, "Menu Bar", "menubar.rectangle"), (.general, "General", "gearshape"), (.dictation, "Dictation", "mic"),
         (.capture, "Screen Capture", "camera.viewfinder"), (.clipboard, "Clipboard", "clipboard"), (.shelf, "Shelf", "tray.full"),
         (.permissions, "Permissions", "lock.shield"), (.whatsNew, "What's New", "sparkles"),
     ]
 
     /// The chosen page is blue like the slice you point at, also when another window is in front.
-    private func row(_ pane: SettingsPane, _ symbol: String, _ label: some View) -> some View {
-        let on = ui.pane == pane
-        return Label { label.foregroundStyle(on ? Color.white : .primary) } icon: { Image(systemName: symbol).foregroundStyle(on ? Color.white : .secondary) }
+    private func row(_ pane: SettingsPane, _ symbol: String, _ label: String) -> some View {
+        var on = ui.pane == pane
+        if case .wheel = ui.pane, pane == .wheels { on = true }
+        return Label { Text(label).foregroundStyle(on ? Color.white : .primary) } icon: { Image(systemName: symbol).foregroundStyle(on ? Color.white : .secondary) }
             .listRowBackground(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Color.accentColor : .clear).padding(.horizontal, 8))
             .tag(pane)
     }
@@ -104,47 +103,111 @@ struct SettingsSidebar: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
             list
-            HStack {
-                Button { addWheel() } label: { Image(systemName: "plus") }.help("New wheel").accessibilityLabel("New wheel")
-                Button { removeSelected() } label: { Image(systemName: "minus") }
-                    .help("Delete wheel").accessibilityLabel("Delete wheel")
-                    .disabled(!canRemove)
-                Spacer()
-                Button("Import…") { importWheel() }
-            }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 16).padding(.vertical, 10)
         }
     }
 
     private var list: some View {
-        List(selection: $ui.pane) {
-            Section("Mac Hub") {
-                ForEach(Self.pages, id: \.0) { page in row(page.0, page.2, Text(page.1)) }
-            }
-            Section("Wheels") {
-                ForEach(store.config.wheels) { w in
-                    row(.wheel(w.id), w.isToolWheel ? "wrench.and.screwdriver" : "circle.hexagongrid", VStack(alignment: .leading, spacing: 1) {
-                        Text(w.name)
-                        Text(w.isToolWheel ? "Tools · \(w.wedges.count)"
-                                           : "\(Self.held(w)) · \(w.wedges.count)")
-                            .font(.caption).opacity(0.7)
-                    })
-                }
-                .onMove { store.config.wheels.move(fromOffsets: $0, toOffset: $1) }
-            }
+        // A single wheel's page has no line here, so a click on Wheels goes back to all of them.
+        List(selection: Binding(get: { Optional(ui.pane) }, set: { if let pane = $0 { ui.pane = pane } })) {
+            ForEach(Self.pages, id: \.0) { page in row(page.0, page.2, page.1) }
         }
         .listStyle(.sidebar).scrollContentBackground(.hidden)
     }
+}
 
-    private static func held(_ w: Wheel) -> String {
+// MARK: - Wheels
+
+/// Settings → Wheels: the keys that open them, the wheels themselves, and what they share.
+struct WheelsPane: View {
+    @Bindable var store: ConfigStore
+    @Bindable var ui: SettingsModel
+
+    var body: some View {
+        Page(title: "Wheels") {
+            Card {
+                Toggle("Enable wheels", isOn: $store.enabled)
+            }
+            Card(title: "Keys", symbol: "command") {
+                ShortcutRow(shortcut: .finder)
+                Text("Opens the wheels for the files selected in Finder, or the tool wheels when nothing is selected. Asks for Automation permission once.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ShortcutRow(shortcut: .tools)
+                Text("Opens the tool wheels, also when files are selected in Finder. Click the middle or press Tab for the next wheel, and press the keys again to close it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                KeyList(title: "Tap keys together", add: "Add Other Keys", keys: Binding(
+                    get: { store.config.keysAlone ?? [] }, set: { store.config.keysAlone = $0 }))
+                Text("Press two or more of these keys together and let go, without another key: it does the same as “Open wheel”.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !(store.config.keysAlone ?? []).filter({ $0.count > 1 }).isEmpty, !AXIsProcessTrusted() {
+                    HStack {
+                        Label("Needs Accessibility, so that Mac Hub can see these keys in other apps.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                        Spacer()
+                        Button("Allow…") { Task { await Permission.accessibility.request() } }
+                    }
+                }
+            }
+            Card(title: "Your wheels", symbol: "circle.hexagongrid") {
+                List(selection: $ui.selectedWheel) {
+                    ForEach(store.config.wheels) { w in
+                        HStack(spacing: 10) {
+                            Image(systemName: w.isToolWheel ? "wrench.and.screwdriver" : "circle.hexagongrid").frame(width: 22).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(w.name)
+                                Text(Self.summary(w)).font(.caption).opacity(0.7)
+                            }
+                            Spacer()
+                            Button("Edit") { ui.pane = .wheel(w.id) }.accessibilityLabel("Edit \(w.name)")
+                        }
+                        .frame(height: 36)
+                        .tag(w.id)
+                    }
+                    .onMove { store.config.wheels.move(fromOffsets: $0, toOffset: $1) }
+                }
+                .contextMenu(forSelectionType: UUID.self) { _ in } primaryAction: { if let id = $0.first { ui.pane = .wheel(id) } }
+                .scrollContentBackground(.hidden)
+                .frame(height: CGFloat(store.config.wheels.count) * 44 + 20)
+                HStack {
+                    Button("New Wheel") { addWheel() }
+                    Button("Delete") { removeSelected() }.disabled(!canRemove)
+                    Spacer()
+                    Button("Import…") { importWheel() }
+                }
+                if let m = store.message { Text(m).font(.caption).foregroundStyle(.secondary) }
+                Text("Drag them into the order you want: wheels with the same keys follow each other in this order.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Card(title: "Look and feel", symbol: "slider.horizontal.3") {
+                LabeledContent {
+                    Slider(value: Binding(get: { store.config.wheelScale ?? 1 }, set: { store.config.wheelScale = $0 }),
+                           in: 0.7...1.4)
+                        .frame(maxWidth: 260).accessibilityLabel("Wheel size")
+                } label: { Text("Size").accessibilityHidden(true) }
+                Toggle("Shelf drop arc above the wheel (while dragging)", isOn: Binding(
+                    get: { store.config.shelfEnabled ?? true }, set: { store.config.shelfEnabled = $0 }))
+                Toggle("Haptic feedback", isOn: Binding(get: { store.config.haptics ?? true }, set: { store.config.haptics = $0 }))
+            }
+            Card(title: "Configuration", symbol: "doc.text") {
+                HStack {
+                    Button("Open wheels.json") { NSWorkspace.shared.open(store.url) }
+                    Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([store.url]) }
+                    Button("Reload") { store.load() }
+                    Spacer()
+                    Button("Reset to Defaults…", role: .destructive, action: reset)
+                }
+                if let err = store.lastError { Text(err).foregroundStyle(.red).font(.caption) }
+            }
+        }
+    }
+
+    private static func summary(_ w: Wheel) -> String {
         let keys = w.triggers.map(\.symbols).filter { !$0.isEmpty }
-        return keys.isEmpty ? "No keys" : "Hold " + keys.joined(separator: " or ")
+        if w.isToolWheel { return "Tools · \(w.wedges.count)" }
+        return (keys.isEmpty ? "No keys" : "Hold " + keys.joined(separator: " or ")) + " · \(w.wedges.count)"
     }
 
     private var canRemove: Bool {
-        if case .wheel? = ui.pane { return store.config.wheels.count > 1 }
-        return false
+        store.config.wheels.count > 1 && store.config.wheels.contains { $0.id == ui.selectedWheel }
     }
 
     private func addWheel() {
@@ -154,9 +217,8 @@ struct SettingsSidebar: View {
     }
 
     private func removeSelected() {
-        guard case .wheel(let id)? = ui.pane else { return }
-        store.config.wheels.removeAll { $0.id == id }
-        ui.pane = store.config.wheels.first.map { .wheel($0.id) } ?? .general
+        store.config.wheels.removeAll { $0.id == ui.selectedWheel }
+        ui.selectedWheel = nil
     }
 
     private func importWheel() {
@@ -165,6 +227,18 @@ struct SettingsSidebar: View {
         guard p.runModal() == .OK, let url = p.url else { return }
         do { store.message = "Imported \(try store.importWheels(from: url)) wheel(s)" }
         catch { store.message = "Import failed: \(error.localizedDescription)" }
+    }
+
+    private func reset() {
+        let a = NSAlert()
+        a.messageText = "Reset all wheels to the defaults?"
+        a.informativeText = "Your current wheels.json will be replaced."
+        a.addButton(withTitle: "Reset")
+        a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        var fresh = Config.sample
+        if let keys = fresh.finderHotkey?.combo, Shortcut.holder(of: keys, besides: .finder) != nil { fresh.finderHotkey = store.config.finderHotkey }
+        store.config = fresh
     }
 }
 
@@ -208,7 +282,7 @@ struct WheelEditor: View {
 
     var body: some View {
         let wheel = $store.config.wheels[index]
-        Page(title: wheel.wrappedValue.name) {
+        Page(title: wheel.wrappedValue.name, back: .wheels) {
             Card {
                 WheelPreview(wheel: wheel.wrappedValue, store: store)
             }
@@ -218,9 +292,10 @@ struct WheelEditor: View {
                     Text("Another wheel has this name. Wheels need different names to be included in each other.")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                KeyList(title: "Opens when you drag and hold", add: "Add Other Keys", keys: wheel.triggers)
+                if wheel.wrappedValue.isToolWheel { ShortcutRow(shortcut: .tools) }
+                KeyList(title: wheel.wrappedValue.isToolWheel ? "Also opens when you drag files and hold" : "Opens when you drag files and hold", add: "Add Other Keys", keys: wheel.triggers)
                 Text(wheel.wrappedValue.isToolWheel
-                     ? "A tool wheel needs no files. It opens from the hotkey when nothing is selected in Finder. Press the hotkey again to close it. The hotkey is under General."
+                     ? "This wheel needs no files. All tool wheels share the shortcut above: click the middle or press Tab for the next one. The keys to hold only work while you drag files."
                      : "One key or several together, and as many combinations as you like. If wheels share the same keys, tap them again to go to the next wheel.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -530,52 +605,12 @@ struct ShelfPane: View {
 // MARK: - General
 
 struct GeneralPane: View {
-    @Bindable var store: ConfigStore
     @Bindable var updates = UpdateCheck.shared
 
     var body: some View {
         Page(title: "General") {
             Card {
-                Toggle("Enable wheels", isOn: $store.enabled)
                 Toggle("Open at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin))
-            }
-            Card(title: "Wheel", symbol: "circle.hexagongrid") {
-                LabeledContent {
-                    Slider(value: Binding(get: { store.config.wheelScale ?? 1 }, set: { store.config.wheelScale = $0 }),
-                           in: 0.7...1.4)
-                        .frame(maxWidth: 260).accessibilityLabel("Wheel size")
-                } label: { Text("Size").accessibilityHidden(true) }
-                Toggle("Shelf drop arc above the wheel (while dragging)", isOn: Binding(
-                    get: { store.config.shelfEnabled ?? true }, set: { store.config.shelfEnabled = $0 }))
-                Toggle("Haptic feedback", isOn: Binding(get: { store.config.haptics ?? true }, set: { store.config.haptics = $0 }))
-            }
-            Card(title: "Hotkey", symbol: "command") {
-                ShortcutRow(shortcut: .finder)
-                Text("Opens the wheel for the current Finder selection, or the Tools wheels when nothing is selected. Asks for Automation permission once.")
-                    .font(.caption).foregroundStyle(.secondary)
-                KeyList(title: "Tap keys together", add: "Add Other Keys", keys: Binding(
-                    get: { store.config.keysAlone ?? [] }, set: { store.config.keysAlone = $0 }))
-                Text("Press two or more of these keys together and let go, without another key: it does the same as the hotkey.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if !(store.config.keysAlone ?? []).filter({ $0.count > 1 }).isEmpty, !AXIsProcessTrusted() {
-                    HStack {
-                        Label("Needs Accessibility, so that Mac Hub can see these keys in other apps.", systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.orange)
-                        Spacer()
-                        Button("Allow…") { Task { await Permission.accessibility.request() } }
-                    }
-                }
-            }
-            Card(title: "Configuration", symbol: "doc.text") {
-                HStack {
-                    Button("Open wheels.json") { NSWorkspace.shared.open(store.url) }
-                    Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([store.url]) }
-                    Button("Reload") { store.load() }
-                    Spacer()
-                    Button("Reset to Defaults…", role: .destructive, action: reset)
-                }
-                if let err = store.lastError { Text(err).foregroundStyle(.red).font(.caption) }
-                if let m = store.message { Text(m).font(.caption).foregroundStyle(.secondary) }
             }
             Card(title: "Updates", symbol: "arrow.down.circle") {
                 LabeledContent("Mac Hub") { Text(AppVersion.label).foregroundStyle(.secondary) }
@@ -607,17 +642,6 @@ struct GeneralPane: View {
 
     private func setLogin(_ on: Bool) {
         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-        catch { store.message = "Open at login failed: \(error.localizedDescription)" }
-    }
-
-    private func reset() {
-        let a = NSAlert()
-        a.messageText = "Reset all wheels to the defaults?"
-        a.informativeText = "Your current wheels.json will be replaced."
-        a.addButton(withTitle: "Reset")
-        a.addButton(withTitle: "Cancel")
-        guard a.runModal() == .alertFirstButtonReturn else { return }
-        store.config = .sample
-        SettingsModel.shared.pane = store.config.wheels.first.map { .wheel($0.id) }
+        catch { Toast.show("Open at login failed: \(error.localizedDescription)", ok: false) }
     }
 }
