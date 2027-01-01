@@ -35,10 +35,12 @@ import Observation
         return x.pre.compare(y.pre, options: .numeric) == .orderedDescending
     }
 
-    /// "v2.0.0-beta.1" → "2" and "beta.1", because 2.0.0 is the same as 2.0. nil when it isn't a version.
+    /// "v2.0.0-beta.1" → "2" and "beta.1", because 2.0.0 is the same as 2.0. "4.B1", the first beta of 4.0 → "4" and "B1". nil when it isn't a version.
     nonisolated private static func parts(_ text: String) -> (core: String, pre: String)? {
-        text.wholeMatch(of: #/v?(\d+(?:\.\d+)*?)(?:\.0+)*(?:-(.+))?/#).map { (String($0.1), String($0.2 ?? "")) }
+        text.wholeMatch(of: #/v?(\d+(?:\.\d+)*?)(?:\.0+)*(?:-(.+)|\.(B\d+))?/#).map { (String($0.1), String($0.2 ?? $0.3 ?? "")) }
     }
+
+    nonisolated static func isBeta(_ version: String) -> Bool { parts(version)?.pre.isEmpty == false }
 
     nonisolated static func remembered(_ saved: [String]?, current: String) -> Release? {
         guard let saved, saved.count == 2, isNewer(saved[0], than: current), let page = URL(string: saved[1]),
@@ -53,7 +55,7 @@ import Observation
         let items = (try? JSONDecoder().decode([Item].self, from: data)) ?? []
         return items.compactMap { item in
             let version = String(item.tag_name.drop { $0 == "v" }), files = item.assets.map { Set($0.map(\.name)) }, image = "MacHub-\(version).dmg"
-            guard !item.draft, betas || current.contains("-") || !item.prerelease, isNewer(version, than: current), files?.contains(image) ?? true,
+            guard !item.draft, betas || isBeta(current) || !item.prerelease, isNewer(version, than: current), files?.contains(image) ?? true,
                   let page = URL(string: item.html_url), page.scheme == "https", page.host == "github.com" else { return nil }
             return Release(version: version, page: page, signed: files?.contains(image + ".sig") ?? true)
         }.max { isNewer($1.version, than: $0.version) }
@@ -108,7 +110,7 @@ import Observation
         guard !installing else { return }
         status = "Looking for a beta…"
         guard let data = try? await list() else { return status = "Couldn't check for updates" }
-        guard let beta = Self.newest(in: data, current: AppVersion.short, betas: true), beta.version.contains("-") else {
+        guard let beta = Self.newest(in: data, current: AppVersion.short, betas: true), Self.isBeta(beta.version) else {
             available = Self.newest(in: data, current: AppVersion.short)
             return status = available.map { "There is no newer beta, but version \($0.version) is available" } ?? "There is no newer beta right now"
         }

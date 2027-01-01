@@ -5,14 +5,15 @@ import Testing
 @Test func isNewerFollowsSemverOrder() {
     let ordered = [("1.4.2", "2.0.0-beta.1"), ("2.0.0-beta.1", "2.0.0-beta.2"), ("2.0.0-beta.2", "2.0.0-beta.10"),
                    ("2.0.0-beta.10", "2.0.0"), ("2.0.0", "2.0.1"), ("1.9", "1.10"),
-                   ("2.0.0-alpha", "2.0.0-beta"), ("2.0.0-beta", "2.0.0-beta.1"), ("2.0.0-1", "2.0.0-alpha")]
+                   ("2.0.0-alpha", "2.0.0-beta"), ("2.0.0-beta", "2.0.0-beta.1"), ("2.0.0-1", "2.0.0-alpha"),
+                   ("2.1.3", "3.0"), ("2.2.0-beta.5", "3.0"), ("3.0", "3.1"), ("3.9", "4.B1"), ("4.B1", "4.B2"), ("4.B2", "4.B10"), ("4.B10", "4.0"), ("4.B1", "4.1")]
     for (a, b) in ordered {
         #expect(UpdateCheck.isNewer(b, than: a))
         #expect(!UpdateCheck.isNewer(a, than: b))
     }
     #expect(!UpdateCheck.isNewer("v1.4.2", than: "1.4.2") && !UpdateCheck.isNewer("1.4.2", than: "v1.4.2"))
     #expect(!UpdateCheck.isNewer("2.0", than: "2.0.0") && !UpdateCheck.isNewer("2.0.0", than: "2.0"))
-    for text in ["latest", ""] {
+    for text in ["latest", "", "4.B", "4.Bx", "B1"] {
         #expect(!UpdateCheck.isNewer(text, than: "1.0.0"))
         #expect(!UpdateCheck.isNewer("1.0.0", than: text))
     }
@@ -42,6 +43,17 @@ private func feed(_ items: [(tag: String, page: String, draft: Bool, pre: Bool)]
     let final = feed([("v2.0.0-beta.2", page("v2.0.0-beta.2"), false, true), ("v2.0.0", page("v2.0.0"), false, false)])
     #expect(UpdateCheck.newest(in: final, current: "2.0.0-beta.1")?.version == "2.0.0")
     #expect(UpdateCheck.newest(in: final, current: "2.0.0") == nil)
+}
+
+/// 4.B1 is a beta of 4.0, and the small updates before it have none.
+@Test func theShortNumbersWorkForBetasToo() {
+    let betas = feed([("v3.1", page("v3.1"), false, false), ("v4.B1", page("v4.B1"), false, true), ("v4.B2", page("v4.B2"), false, true)])
+    #expect(UpdateCheck.newest(in: betas, current: "3.0")?.version == "3.1")
+    #expect(UpdateCheck.newest(in: betas, current: "3.0", betas: true)?.version == "4.B2")
+    #expect(UpdateCheck.newest(in: betas, current: "4.B1")?.version == "4.B2")
+    let final = feed([("v4.B2", page("v4.B2"), false, true), ("v4.0", page("v4.0"), false, false)])
+    #expect(UpdateCheck.newest(in: final, current: "4.B2")?.version == "4.0" && UpdateCheck.newest(in: final, current: "4.0", betas: true) == nil)
+    #expect(["4.B1", "2.2.0-beta.5"].allSatisfy(UpdateCheck.isBeta) && !["3.0", "3.1", "2.1.3", "dev"].contains(where: UpdateCheck.isBeta))
 }
 
 /// "Update to Beta" on a finished version.

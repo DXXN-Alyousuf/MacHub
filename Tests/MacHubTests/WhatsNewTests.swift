@@ -21,5 +21,6 @@ import Testing
 
 @Test func aReleaseCoversItsOwnVersions() {
     #expect(Release(title: "2.0 (beta)").covers("2.0.0-beta.4") && Release(title: "1.4.2").covers("1.4.2"))
+    #expect(Release(title: "4 (beta)").covers("4.B1") && Release(title: "3.0").covers("3.0") && !Release(title: "3.0").covers("3.1"))
     #expect(!Release(title: "1.4").covers("1.40.0") && !Release(title: "1.4.2").covers("1.4.1"))
 }

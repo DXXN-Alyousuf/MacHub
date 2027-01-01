@@ -638,7 +638,7 @@ struct GeneralPane: View {
                     Spacer()
                 }
                 if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary) }
-                if AppVersion.short.contains("-") {
+                if UpdateCheck.isBeta(AppVersion.short) {
                     Text("You have a beta. You get every new one, and the finished version when it is out.").font(.caption).foregroundStyle(.secondary)
                 } else {
                     HStack {

@@ -1,11 +1,11 @@
-# Tests and builds Mac Hub on a Mac. A tag such as v2.2.0-beta.1 also publishes a pre-release.
+# Tests and builds Mac Hub on a Mac. A tag such as v4.B1 also publishes a pre-release.
 # The DMG has no update signature: that needs the secret key, which is not on GitHub (see Resources/sign-update.swift).
 name: Build
 
 on:
   push:
     branches: ["**"]
-    tags: ["v*-beta.*"]
+    tags: ["v*.B*"]
 
 permissions:
   contents: read

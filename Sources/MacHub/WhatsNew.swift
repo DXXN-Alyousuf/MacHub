@@ -18,7 +18,7 @@ struct Release: Identifiable {
         }
     }
 
-    /// "2.0 (beta)" covers 2.0.0-beta.4, and "1.4.2" only itself.
+    /// "4 (beta)" covers 4.B1, "2.0 (beta)" covers 2.0.0-beta.4, and "1.4.2" only itself.
     func covers(_ version: String) -> Bool {
         let number = title.prefix { $0 != " " }
         return version == number || version.hasPrefix(number + ".") && !Self.all.contains { $0.title == version }

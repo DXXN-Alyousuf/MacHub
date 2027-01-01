@@ -90,10 +90,7 @@ private struct Dashboard: View {
     var body: some View {
         VStack(spacing: 22) {
             VStack(spacing: 6) {
-                HStack {
-                    Text("File Editor & Viewer").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    Text("Beta").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(Color.accentColor.opacity(0.2)))
-                }
+                Text("File Editor & Viewer").font(.title.bold()).accessibilityAddTraits(.isHeader)
                 Text(desk.cutting ? "Drop photos here, or click to choose some." : "Drop files on what you want to do with them, or click to choose some.").foregroundStyle(.secondary)
             }
             HStack(spacing: 16) {

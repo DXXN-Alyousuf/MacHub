@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Download Mac Hub</b></a><br>
-  Free and open source · macOS 14 or later · Apple silicon · Version 2.1
+  Free and open source · macOS 14 or later · Apple silicon · Version 3.0
 </p>
 
 Mac Hub lives in the menu bar. Besides the wheel it has dictation, a shelf for files, scrolling screenshots, text from the screen and a cleaner clipboard. There is no account and no tracking, and files and recordings stay on your Mac unless you choose otherwise.
@@ -26,10 +26,10 @@ Mac Hub lives in the menu bar. Besides the wheel it has dictation, a shelf for f
 ## What it does
 
 - **Wheels.** Drag files in Finder and hold ⌘: a wheel of actions opens at the pointer. Drop the files on an action to convert, compress, AirDrop, move and more. Pictures get their own wheel: resize, make smaller, remove the location or remove the background.
-- **File Editor & Viewer (beta, from 2.2).** One window to view, edit and convert files. Open it from the menu bar and drop files on it. It edits text and code, tables (CSV and Excel), photos, PDFs, sound and video. Saving writes over the file and puts the version from before in the Trash. Settings → File Editor & Viewer changes that, and more.
-- **Photos without their background (beta, from 2.2).** In the same window, cut the subject out of a photo and see it before you save. Choose who stays, correct the edge with a brush, and put a colour, a blur or another picture behind it. It runs on your Mac, and the photo itself stays as it is.
+- **File Editor & Viewer.** One window to view, edit and convert files. Open it from the menu bar and drop files on it. It edits text and code, tables (CSV and Excel), photos, PDFs, sound and video. Saving writes over the file and puts the version from before in the Trash. Settings → File Editor & Viewer changes that, and more.
+- **Photos without their background.** In the same window, cut the subject out of a photo and see it before you save. Choose who stays, correct the edge with a brush, and put a colour, a blur or another picture behind it. It runs on your Mac, and the photo itself stays as it is.
 - **Tools wheels.** With nothing selected, the same wheel holds a timer, auto clicker, colour picker, calculator, keep awake, camera mirror, screenshot, emoji, your apps and system actions.
-- **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives. From 2.2 also WebP, MP3, Opus, MKV, WebM, e-books, comics, fonts, YAML and many more, and SVG drawings become STL models for 3D printing. Everything runs on your Mac. Results are saved beside the original, or in a folder you choose for the File Editor & Viewer, and never overwrite it, and long conversions show how far they are.
+- **File conversion.** Images, PDFs, documents, spreadsheets, 3D models, audio, video, subtitles and archives. Since 3.0 also WebP, MP3, Opus, MKV, WebM, e-books, comics, fonts, YAML and many more, and SVG drawings become STL models for 3D printing. Everything runs on your Mac. Results are saved beside the original, or in a folder you choose for the File Editor & Viewer, and never overwrite it, and long conversions show how far they are.
 - **Shelf.** Hold a dragged file at the screen edge and a shelf slides in. Collect files there, then drag them out together.
 - **Dictation.** Hold a shortcut, speak, let go: the text is pasted into the app you are using. Speech recognition runs on your Mac unless you turn on OpenRouter, in over 50 languages, and you can choose the microphone. If something goes wrong, your recording is kept so you can try again.
 - **Scrolling capture.** Select an area; Mac Hub scrolls it and joins the frames into one long image.
@@ -45,7 +45,7 @@ Mac Hub lives in the menu bar. Besides the wheel it has dictation, a shelf for f
 
 ## Install
 
-1. Download `MacHub-2.1.2.dmg` from [Releases](../../releases/latest).
+1. Download `MacHub-3.0.dmg` from [Releases](../../releases/latest).
 2. Open it and drag **Mac Hub** to **Applications**.
 3. Open Mac Hub. macOS blocks it the first time, because the app is not notarized by Apple. Click **Done**.
 4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
@@ -56,9 +56,9 @@ Mac Hub has no Dock icon. Look for it in the menu bar. A short guide opens the f
 
 Mac Hub looks for a new version once a day and turns its menu-bar icon blue when there is one. **Install and Restart** in the menu does the rest: it downloads the new version, checks its signature, replaces the app and opens it again. Nothing is installed without that click, and Mac Hub asks you to finish a running dictation, conversion or timer first. Coming from 2.0 or older, install the new version by hand once, as above.
 
-**Update to Beta** in Settings → General → Updates gets the newest test version (from 2.1.3). After it you get every new beta, and the finished version when it is out. 2.2.0-beta.5 is the last beta of 2.2.
+**Update to Beta** in Settings → General → Updates gets the newest test version (from 2.1.3). After it you get every new beta, and the finished version when it is out.
 
-Version numbers will get shorter: X.X for a finished version and X.BX for a beta, instead of X.X.X. Versions that are already out keep their numbers.
+Since 3.0, version numbers are shorter. The first number is the version of the app, and the second is for bug fixes and very small features. 4.B1 and 4.B2 would be betas of 4.0.
 
 ### Permissions
 
@@ -66,7 +66,7 @@ macOS asks for a permission when a feature first needs it. The welcome guide and
 
 | Permission | Needed for |
 |---|---|
-| Accessibility (macOS 27.0 to 27.2: Device Control and Data Access; [27.3 and later](#macos-273-and-later): System & App Protection Override) | Pasting dictated or cleaned text, scrolling captures, the auto clicker, keys alone such as ⌘⇧ (beta, from 2.2) |
+| Accessibility (macOS 27.0 to 27.2: Device Control and Data Access; [27.3 and later](#macos-273-and-later): System & App Protection Override) | Pasting dictated or cleaned text, scrolling captures, the auto clicker, keys alone such as ⌘⇧ |
 | Screen Recording | Scrolling captures, QR codes, text from the screen |
 | Microphone | Dictation |
 | Automation (Finder) | Opening the wheel for the files selected in Finder, emptying the Trash, ejecting disks |
@@ -106,9 +106,9 @@ With your own [OpenRouter](https://openrouter.ai) API key, an online model can r
 |---|---|
 | Drag files + hold ⌘ | Open the file wheel |
 | Drag files + hold ⇧ | Open the Convert wheel |
-| Tap ⌘⇧ together (beta, from 2.2) | The same as ⌃⌥W, without another key (needs a [permission](#permissions)) |
-| ⌃⌥W (⌃⌥Space before 2.2) | Open the wheel for the Finder selection, or the Tools wheels if nothing is selected. Press it again to close |
-| ⌃⌥E (beta, from 2.2) | Open the Tools wheels, whatever is selected in Finder. Press it again to close |
+| Tap ⌘⇧ together | The same as ⌃⌥W, without another key (needs a [permission](#permissions)) |
+| ⌃⌥W (⌃⌥Space before 3.0; an update keeps it where it works) | Open the wheel for the Finder selection, or the Tools wheels if nothing is selected. Press it again to close |
+| ⌃⌥E | Open the Tools wheels, whatever is selected in Finder. Press it again to close |
 | ⌥Space (hold) | Dictate |
 | ⌃⌥S | Scrolling capture (Return stops it) |
 | ⌃⌥T | Copy text from the screen |
@@ -187,7 +187,7 @@ Mac Hub is open source under the [Apache License 2.0](LICENSE). It includes work
 - [OpenPaste](https://github.com/retention-corp/openpaste) by Retention Corp, MIT: text cleaning
 - [ClearURLs rules](https://gitlab.com/ClearURLs/rules), LGPL-3.0-or-later: link cleaning
 - [FluidAudio](https://github.com/FluidInference/FluidAudio), Apache-2.0: on-device speech recognition
-- [FFmpeg](https://ffmpeg.org), LGPL-2.1-or-later, with LAME, Opus, Vorbis, libvpx and libwebp: sound, video and WebP conversion (from 2.2). It is a program of its own inside the app, without network code, and it runs in a sandbox
+- [FFmpeg](https://ffmpeg.org), LGPL-2.1-or-later, with LAME, Opus, Vorbis, libvpx and libwebp: sound, video and WebP conversion. It is a program of its own inside the app, without network code, and it runs in a sandbox
 
 The wheel's glass look was inspired by [Quickwheel](https://github.com/robzilla1738/macOS-quickwheel).
 

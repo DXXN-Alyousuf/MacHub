@@ -12,10 +12,9 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [ ] **Photo backgrounds: trim the edges.** Crop the photo to its subject.
 - [ ] **File Editor: make a file fit.** Choose a size, such as 10 MB, and get the best picture or video that fits it.
 - [ ] **File Editor: collages, frames and watermarks.**
-- [ ] **Shorter version numbers.** X.X for a finished version and X.BX for a beta, instead of X.X.X. Versions that are already out keep their numbers.
 - [ ] **More formats.** Kindle books (MOBI, AZW3), e-mails (EML, MSG), PowerPoint to PDF, and drawings (DXF).
 
-## 2.2 (beta)
+## 3.0
 
 - [x] **File Editor & Viewer.** One window to view, edit and convert files. It is in the menu bar, on the Tools and Actions wheels, and in Finder under Open With. Drop a file on View, Edit or Convert:
   - text, code, Markdown and RTF: find and replace, check JSON, YAML, TOML and XML for mistakes, tidy up JSON
@@ -39,12 +38,13 @@ Missing something? [Open an issue](https://github.com/DXXN-Alyousuf/MacHub/issue
 - [x] "Remove Background" keeps photos from a phone the right way up
 - [x] The shortcut that opens a wheel closes it too, and so does the menu for the Tools wheels
 - [x] **A shortcut for the Tools wheels.** ⌃⌥E opens them, also when files are selected in Finder
-- [x] ⌃⌥W opens the wheel. The old ⌃⌥Space never arrived on Macs with two keyboard languages, because macOS switches the language with it. Keys that you chose yourself stay
+- [x] ⌃⌥W opens the wheel. The old ⌃⌥Space never arrived on Macs with two keyboard languages, because macOS switches the language with it. Where ⌃⌥Space works, an update keeps it, and keys that you chose yourself stay too
 - [x] **Wheels have their own page in Settings**, with their keys, size and wheels.json. Settings warns about a shortcut that macOS uses itself
 - [x] **Settings for the File Editor & Viewer.** Files can open in Edit, and Save can always make a copy. Choose a folder for converted files, the size of STL models, the text size, and what is behind a cut-out at first
 - [x] **Search in Settings.** Type what you look for, such as "startup" or "hotkey", and click the result: its page opens at that setting. ⌘F goes to the search. The pages are in groups now
 - [x] The permission for pasting, scrolling and clicking has the name your macOS version uses, with steps for macOS 27.3
 - [x] Without that permission, scrolling captures and clean paste say so and point to Settings → Permissions
+- [x] **Shorter version numbers.** The first number is the version of the app, and the second is for bug fixes and very small features. 4.B1 and 4.B2 would be betas of 4.0
 
 ## 2.1.3
 
